@@ -1,6 +1,6 @@
 ---
 name: introduce
-description: Introduces the loop-manager plugin and routes the person to the right skill. Use when someone asks what loop-manager does, how to run an issue through agents to a pull request, how the "done?" hook decides a builder is finished, how this differs from /goal or /loop, or how to set a repo up for the development loop.
+description: Introduces the loop-manager plugin and routes the person to the right skill. Use when someone asks what loop-manager does, how to run an issue through agents to a pull request, how the "done?" hook decides a builder is finished, how this differs from /goal or /loop, or how to set a repo up for the development loop, or how to tidy a session and hand its open work to a /loop a cleared session can run (prepare-loop).
 ---
 
 # Introduce Loop Manager
@@ -36,5 +36,6 @@ files the builder may not change), and the hook enforces it.
 | Skill | Use it for |
 |---|---|
 | `development-loop` | Running one issue (`/loop-manager:development-loop <issue>`), or the queue under `/loop` (`/loop /loop-manager:development-loop`) |
+| `prepare-loop` | Before clearing a session: move done tasks to the done log, remove worktrees proven contained, batch the PRs, and write a self-contained `.claude/loop/<name>.md` that `/loop <its path>` runs in the new session |
 
 To try it with nothing at stake, the skill ships a sample repo (`skills/development-loop/sample/`).
