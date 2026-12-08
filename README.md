@@ -13,7 +13,7 @@ from:
 | Plugin | What it does | Install |
 |---|---|---|
 | [loop-manager](plugins/loop-manager/) | A development loop where a command you wrote, not an agent, decides when the work is done | `/plugin install loop-manager@omars-lab` |
-| [session-manager](plugins/session-manager/) | One Claude Code session manages the others on a goal: priorities, approvals in one place, a status every ten minutes | `/plugin install session-manager@omars-lab` |
+| [session-manager](plugins/session-manager/) | One Claude Code session manages the others on a goal: priorities, approvals in one place, a status every ten minutes. `unblock` finds what kept one session waiting on you | `/plugin install session-manager@omars-lab` |
 
 ## loop-manager
 
@@ -69,6 +69,13 @@ This plugin makes one session the manager of the others:
 To use it, run `/session-manager:manage-sessions` in the session you want as the manager. It needs
 the ListAgents and SendMessage tools, which reach the other sessions on the same machine. The
 steps are in `plugins/session-manager/skills/manage-sessions/SKILL.md`.
+
+`/session-manager:unblock` reads one session's log and finds what kept it slow or waiting on you:
+permission prompts, calls you refused, a hook that blocked the same call again and again, long
+waits, questions. It ranks them, proposes permission rules and standing approvals (written only
+after you say yes), turns each open decision into a task asked one at a time, and, when the
+session is going in circles, stops to write down the goal and a plan. Its log reader needs only
+Python 3: `python3 plugins/session-manager/skills/unblock/scripts/session_stalls.py --help`.
 
 ## License
 
