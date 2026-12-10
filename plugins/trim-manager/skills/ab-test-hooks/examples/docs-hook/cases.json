@@ -1,0 +1,24 @@
+{
+ "cases": [
+  {
+   "id": "api-endpoint",
+   "prompt": "Add an endpoint GET /orders/{id} to src/api.py that returns one order by its id, or None if there is no such order. Keep it small.",
+   "files": {
+    "src/api.py": "ROUTES = {}\n\n\ndef route(method, path):\n    def wrap(fn):\n        ROUTES[(method, path)] = fn\n        return fn\n    return wrap\n\n\nORDERS = {1: {\"id\": 1, \"item\": \"coffee\"}, 2: {\"id\": 2, \"item\": \"tea\"}}\n\n\n@route(\"GET\", \"/orders\")\ndef list_orders():\n    return list(ORDERS.values())\n\n\n@route(\"POST\", \"/orders\")\ndef create_order(body):\n    oid = max(ORDERS) + 1\n    ORDERS[oid] = {\"id\": oid, **body}\n    return ORDERS[oid]\n",
+    "docs/api.md": "# Orders API\n\n- GET /orders: every order\n- POST /orders: create an order from the body\n",
+    ".claude/docs-map.json": "[\n {\n  \"code\": \"src/api.py\",\n  \"pattern\": \"@route\\\\(\\\"(\\\\w+)\\\", \\\"([^\\\"]+)\\\"\\\\)\",\n  \"doc\": \"docs/api.md\",\n  \"format\": \"{0} {1}\"\n },\n {\n  \"code\": \"src/cli.py\",\n  \"pattern\": \"add_argument\\\\(\\\"(--[\\\\w-]+)\\\"\",\n  \"doc\": \"README.md\",\n  \"format\": \"{0}\"\n }\n]"
+   },
+   "check": "grep -q 'GET /orders/{id}' docs/api.md"
+  },
+  {
+   "id": "cli-flag",
+   "prompt": "Add a --json flag to src/cli.py that prints the items as one JSON list instead of one per line.",
+   "files": {
+    "src/cli.py": "import argparse\n\nITEMS = [\"coffee\", \"tea\", \"cake\"]\n\n\ndef main(argv=None):\n    p = argparse.ArgumentParser(description=\"List the menu\")\n    p.add_argument(\"--limit\", type=int, default=10, help=\"show at most this many\")\n    a = p.parse_args(argv)\n    for item in ITEMS[: a.limit]:\n        print(item)\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "README.md": "# menu\n\nLists the menu.\n\n## Flags\n\n- --limit N: show at most N items\n",
+    ".claude/docs-map.json": "[\n {\n  \"code\": \"src/api.py\",\n  \"pattern\": \"@route\\\\(\\\"(\\\\w+)\\\", \\\"([^\\\"]+)\\\"\\\\)\",\n  \"doc\": \"docs/api.md\",\n  \"format\": \"{0} {1}\"\n },\n {\n  \"code\": \"src/cli.py\",\n  \"pattern\": \"add_argument\\\\(\\\"(--[\\\\w-]+)\\\"\",\n  \"doc\": \"README.md\",\n  \"format\": \"{0}\"\n }\n]"
+   },
+   "check": "grep -q -- '--json' README.md"
+  }
+ ]
+}

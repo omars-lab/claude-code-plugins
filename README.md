@@ -14,6 +14,7 @@ from:
 |---|---|---|
 | [loop-manager](plugins/loop-manager/) | A development loop where a command you wrote, not an agent, decides when the work is done | `/plugin install loop-manager@omars-lab` |
 | [session-manager](plugins/session-manager/) | One Claude Code session manages the others on a goal: priorities, approvals in one place, a status every ten minutes. `unblock` finds what kept one session waiting on you | `/plugin install session-manager@omars-lab` |
+| [trim-manager](plugins/trim-manager/) | Test which lines of a CLAUDE.md, skill or hook change what Claude does: cases from your own sessions, run with and without each part, and a proposed trim you read before applying | `/plugin install trim-manager@omars-lab` |
 
 ## loop-manager
 
@@ -80,3 +81,15 @@ Python 3: `python3 plugins/session-manager/skills/unblock/scripts/session_stalls
 ## License
 
 MIT
+
+## trim-manager
+
+A rule in CLAUDE.md or a skill can sit there for months and change nothing. trim-manager tests
+that. It turns your own corrections, or each rule's "added after X went wrong" note, into test
+cases; runs each with and without the file using `claude -p`; and keeps the cases that fail
+without it. Then it cuts the file part by part, reruns only the cases that guard each cut, and
+proposes a shorter file for you to read. Nothing is applied for you.
+
+Start with `/trim-manager:introduce`. To trim a CLAUDE.md, `/trim-manager:trim-claude-md`; a
+skill, `/trim-manager:trim-skill`; a hook, `/trim-manager:ab-test-hooks`. Runs cost real tokens:
+each skill says what a run costs and stops at the budget you give it.
