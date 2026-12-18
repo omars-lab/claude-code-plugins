@@ -15,6 +15,7 @@ from:
 | [loop-manager](plugins/loop-manager/) | A development loop where a command you wrote, not an agent, decides when the work is done | `/plugin install loop-manager@omars-lab` |
 | [session-manager](plugins/session-manager/) | One Claude Code session manages the others on a goal: priorities, approvals in one place, a status every ten minutes. `unblock` finds what kept one session waiting on you | `/plugin install session-manager@omars-lab` |
 | [trim-manager](plugins/trim-manager/) | Test which lines of a CLAUDE.md, skill or hook change what Claude does: cases from your own sessions, run with and without each part, and a proposed trim you read before applying | `/plugin install trim-manager@omars-lab` |
+| [pr-checks-manager](plugins/pr-checks-manager/) | Checks that run on your own machine (tests, a Claude code review) post their pass or fail to the pull request as a GitHub commit status, next to CI; on a public or paid repo, branch protection can require them | `/plugin install pr-checks-manager@omars-lab` |
 
 ## loop-manager
 
@@ -93,3 +94,20 @@ proposes a shorter file for you to read. Nothing is applied for you.
 Start with `/trim-manager:introduce`. To trim a CLAUDE.md, `/trim-manager:trim-claude-md`; a
 skill, `/trim-manager:trim-skill`; a hook, `/trim-manager:ab-test-hooks`. Runs cost real tokens:
 each skill says what a run costs and stops at the budget you give it.
+
+## pr-checks-manager
+
+Some checks only run on your machine: tests that need a local service, a Claude code review on
+your subscription. `setup-pr-checks` makes each one post its result to the pull request's commit
+as a GitHub commit status named `local/<name>`, so its pass or fail shows next to your CI checks.
+
+```
+node <skill>/scripts/pr-checks.mjs run local/tests -- make test   # pending, run, then success or failure
+node <skill>/scripts/pr-checks.mjs require [--apply]              # mark the names in .github/required-checks as required
+node <skill>/scripts/pr-checks.mjs status                         # each listed check's state on HEAD
+```
+
+- `require` shows its plan first and only ever adds names; it never replaces a branch's other rules.
+- GitHub can require checks on a public repo, or on a private one only on a paid plan. On a free
+  private repo the statuses still show on the pull request; nothing enforces them.
+- Needs git, Node 18 or later and the GitHub CLI (`gh`), signed in. No installs.

@@ -1,0 +1,10 @@
+{
+  "name": "pr-checks-manager",
+  "description": "Make checks that run on your own machine (tests, a lint, a Claude code review) count as GitHub required checks: each posts a local/<name> commit status, and branch protection requires those names before a merge.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Omar Eid",
+    "email": "omar_eid21@yahoo.com"
+  },
+  "license": "MIT"
+}

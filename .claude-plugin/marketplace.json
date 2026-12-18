@@ -52,6 +52,20 @@
         "trim",
         "claude-p"
       ]
+    },
+    {
+      "name": "pr-checks-manager",
+      "source": "./plugins/pr-checks-manager",
+      "description": "Make checks that run on your own machine count as GitHub required checks: each posts a local/<name> commit status that branch protection requires before a merge",
+      "version": "0.1.0",
+      "category": "development",
+      "keywords": [
+        "github",
+        "pull-requests",
+        "status-checks",
+        "branch-protection",
+        "code-review"
+      ]
     }
   ]
 }
