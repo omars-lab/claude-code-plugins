@@ -25,20 +25,17 @@ flowchart LR
    - the units cut;
    - the "untested" list with suggested cases.
 
-   **Review on a page you can comment on.** The run writes `review.html` next to the report: the
+   **Review on a page.** The run writes `review.html` next to the report: the
    file as it is, each proposed cut struck through, each shorter wording under its original, and
    every part with its label, score change and the cases guarding it. Each part is its own element,
-   so a comment lands on that part. Copy it into the local-only trim repo and serve it with page
-   comments (development-manager's page-comments tool, switched on there once with `--root reviews`):
+   so you can point at that part. Open it in a browser:
 
    ```
-   mkdir -p ~/.claude/trim-manager/reviews/<name> && cp <out>/review.html ~/.claude/trim-manager/reviews/<name>/index.html
-   ~/.claude/trim-manager/.page-comments/run serve --root reviews --port 8767
+   python3 -m webbrowser "file://<absolute path of out>/review.html"
    ```
 
-   Then open `http://127.0.0.1:8767/<name>/`. The trim repo has no remote on purpose: the page
-   quotes the file word for word, so never publish it, including to a pull request on a public repo.
-   The person's comments decide which changes go in.
+   The page quotes the file word for word, so never publish it, including to a pull request on a
+   public repo. The person says which changes go in, naming the part each remark is about.
 
    Apply only the changes the person keeps, on a branch in the repo that owns the skill.
 

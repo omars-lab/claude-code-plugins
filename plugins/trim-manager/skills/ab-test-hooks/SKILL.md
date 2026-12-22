@@ -22,14 +22,15 @@ what is different for hooks.
 
 Before building a test, look at what the hook has done. It's free.
 
-`hook-followups.mjs` (in the social-presence-hub repo's `claude-sessions` skill) reads every session log
-on the machine and counts, for a hook message you name, how often it fired and how often Claude then
-edited the right file before a person typed. Zero fixes out of many firings means the test below is
+Session logs are in `~/.claude/projects/`. List the ones that hold the hook's message with
+`grep -rlF --include='*.jsonl' "<a few words only the hook prints>" ~/.claude/projects`. In each, find the
+message and read on to the next thing the person typed: did Claude edit the right file in between? Count
+how often it fired and how often the fix followed. Zero fixes out of many firings means the test below is
 worth running; check whether the message is even shown to Claude (section 3) before anything else.
 
 **Better: have the hook log its own verdict.** A hook knows what it found and what it decided;
-the session log only shows what came after. Write one line per decision to a log, as
-`living-artifacts-manager` 1.3.0 does (`ev=living_docs result=blocked|fixed|released|unchecked|ok`).
+the session log only shows what came after. Write one line per decision to a log, such as
+`ev=docs_hook result=blocked|fixed|released|unchecked|ok`.
 For "did the block lead to a fix", the hook must check again on the second stop: a session that is
 let through after a block is not proof by itself, since a hook that can't loop always lets that stop
 through. `fixed` (the named docs changed by then) against `released` (they didn't) is the hook's real
@@ -105,4 +106,4 @@ file and the missing item, as the example does, and recheck in the logs (section
 | `scripts/run_hook_ab.py run` | Seeds a fresh git repo per run, lays the arm over it, runs `claude -p` on the case's prompt in Claude Code's sandbox, runs the check, reads the session log for fired and reached. Rows in `<out>/runs.jsonl`; finished runs are reused on a rerun | to compare arms | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/scripts/run_hook_ab.py run --cases <cases.json> --arm none --arm current=<dir> --arm candidate=<dir> --runs 5 --budget-usd 20 --out <dir>` |
 | `scripts/run_hook_ab.py summary` | The table of rates per case and arm, also written to `<out>/summary.md`; flags arms with uneven runs | after a run, or to reread one | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/scripts/run_hook_ab.py summary --out <dir>` |
 | `scripts/test_run_hook_ab.py` | Unit tests for the runner | after changing the runner | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/scripts/test_run_hook_ab.py` |
-| `examples/docs-hook/` | Two cases (an API endpoint, a CLI flag) and three ways to wire one docs-gap hook | as a template for a new hook's test | `… run --cases examples/docs-hook/cases.json --arm none --arm remind=examples/docs-hook/arms/remind --arm block=examples/docs-hook/arms/block --arm after-edit=examples/docs-hook/arms/after-edit` |
+| `examples/docs-hook/` | Two cases (an API endpoint, a CLI flag) and three ways to wire one docs-gap hook | as a template for a new hook's test | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/scripts/run_hook_ab.py run --cases ${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/examples/docs-hook/cases.json --arm none --arm remind=${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/examples/docs-hook/arms/remind --arm block=${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/examples/docs-hook/arms/block --arm after-edit=${CLAUDE_PLUGIN_ROOT}/skills/ab-test-hooks/examples/docs-hook/arms/after-edit --out <dir>` |

@@ -1,6 +1,7 @@
 # Researcher B: what the research means for trim-manager
 
-Sources and quotes are in `researcher-b-sources.md`. This page says what to build differently.
+Sources and quotes are in `researcher-b-sources.md`. This page says what to build differently
+from the plugin's build plan, which is not shipped here.
 
 **Terms:**
 - **Leave-one-out**: remove one sentence, rerun, and see if the score moves.

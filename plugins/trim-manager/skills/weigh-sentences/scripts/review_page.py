@@ -2,9 +2,9 @@
 shorter wording beside its original, every part carrying its label, its score change and the cases
 that guard it.
 
-Each part is its own element with a stable id (data-unit), so a page comment lands on exactly the
-part it is about. weigh.py writes it as review.html next to report.md; serve it with page comments
-on (see the trim-skill and trim-claude-md pages).
+Each part is its own element with a stable id (data-unit), so a remark can point at exactly the
+part it is about. weigh.py writes it as review.html next to report.md; open it in a browser (see the
+trim-skill and trim-claude-md pages).
 """
 import html
 import re
@@ -101,5 +101,5 @@ def render(title, atoms, root, labels, swap, removed, guards, summary):
     return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Review: {html.escape(title)}</title>"
             f"<style>{CSS}</style></head><body><h1>Proposed trim of {html.escape(title)}</h1>"
             f"<div class='summary'>{summary}</div><p class='legend'>{legend}</p>"
-            "<p>Comment on any part to keep a cut out, push back on a wording, or ask why. Nothing is applied "
+            "<p>Tell Claude which part to keep, which wording to change, or ask why. Nothing is applied "
             "until you say which changes to take.</p>" + "".join(parts) + "</body></html>")

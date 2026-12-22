@@ -10,7 +10,7 @@ batches (hierarchical delta debugging) rather than one sentence at a time.
              [--plan]                               (print the run count and cost estimate, run nothing)
              [--prove]                              (run each case with and without the body once; mark which bite)
 
-Steps (see docs/plan.md, "Batching the cuts"):
+Steps:
  1. Run the original twice: the gap between the two is the noise; the margin is the larger of it
     and --min-margin.
  2. Run with the whole body cut (frontmatter kept). Cases that still pass test nothing in the

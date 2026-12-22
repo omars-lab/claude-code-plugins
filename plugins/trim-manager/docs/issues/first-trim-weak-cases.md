@@ -9,6 +9,8 @@ flowchart LR
   E -->|now| G["refused: fewer than 5 cases reach the file"]
 ```
 
+`hifth` is one of the author's repos; `decide` is its skill for putting an open question to a person and recording the answer.
+
 - **The test set:** 12 cases for hifth's `decide` skill, from 7 real uses (1 correction) plus 8
   made up. 4 of them should not fire the skill.
 - **First run (with hifth's CLAUDE.md):** every case scored the same with the skill's whole body

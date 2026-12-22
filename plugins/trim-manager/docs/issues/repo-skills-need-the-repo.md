@@ -6,6 +6,8 @@ flowchart LR
   R[throwaway checkout of the repo,<br/>skill version swapped in, hooks off] --> Y[the files the request names exist]
 ```
 
+`hifth` is one of the author's repos; `decide` is its skill for putting an open question to a person and recording the answer.
+
 - **Tried:** each run in a fresh, empty git folder, with the skill copied into `.claude/skills/`.
 - **Seen (2026-12-06, hifth's `decide`, 10 runs, $2.53):** the 4 "should not fire" cases passed.
   The skill fired in none of the 6 "should fire" cases. A probe showed the skill loads fine (a toy

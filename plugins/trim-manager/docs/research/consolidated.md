@@ -2,7 +2,7 @@
 
 Checker's page, 2026-12-06. It is built from two independent passes,
 `researcher-a-sources.md` / `researcher-a-design.md` and `researcher-b-sources.md` /
-`researcher-b-design.md`, and from the plan at `../plan.md`, including its new section "Batching
+`researcher-b-design.md`, and from the plugin's build plan (not shipped here), including its section "Batching
 the cuts". The checker re-opened the sources the plan leans on. This is the page to act on; the two
 research pages stay as the record it came from.
 

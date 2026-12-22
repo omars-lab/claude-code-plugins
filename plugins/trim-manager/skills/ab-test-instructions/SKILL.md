@@ -5,7 +5,7 @@ description: How to A/B test instructions given to Claude (a CLAUDE.md, a rule, 
 
 # A/B test agent instructions
 
-The other skills each run one part of this (writing tests, running them, cutting, splitting).
+The other skills each run one part of this (writing tests, running them, cutting).
 This page is the method they share; they point here instead of repeating it.
 
 ```mermaid
@@ -53,8 +53,10 @@ Written with `/trim-manager:write-evals`; its page has the details. In short:
 ## 2b. First check the new wording says the rule
 
 Before paying for behaviour runs on a shorter or reworded line, check that a clean session reads it
-the way the full rule means it, and reword until it does: tenet-manager's `interpret.py` (see
-`/tenet-manager:split-tenets` step 2c). It costs one short call per reading. A line that fails here
+the way the full rule means it, and reword until it does. By hand: run
+`claude -p --safe-mode --tools "" -- "<the line> — When does this apply, what would you do, and what would you not do?"`
+(`--safe-mode` keeps your own CLAUDE.md out), compare the answer with the full rule, and put back
+whatever it missed. It costs one short call per reading. A line that fails here
 is reworded, not tested; a line that passes still has to pass the behaviour runs below.
 
 ## 3. Fair runs
@@ -70,7 +72,8 @@ is reworded, not tested; a line that passes still has to pass the behaviour runs
   A version that stops at its cap (`ev=budget_stop`, exit 4) has run different tests, and its
   average can't be compared: a 0.63 against 0.60 gap once came only from that. Rerun the same
   command with a higher `--budget-usd`; finished runs are reused, so only the gaps cost.
-  `rule_diff.py` refuses versions that ran different tests. Size the cap from the cost of runs of
+  Before comparing, check that every version used the same cases file and that `runs_done` equals
+  `runs_planned` on its `run_done` line. Size the cap from the cost of runs of
   these same tests (the `cost=` on `run_done`), not of older ones: tests with follow-up messages or
   agents cost two to three times as much, and a 67-test batch ran out at $40 per version twice.
 
@@ -87,8 +90,10 @@ is reworded, not tested; a line that passes still has to pass the behaviour runs
   how far two identical copies drift: at 5 runs a test ours drifted by up to 0.10. A drop no
   bigger than that is not evidence of a loss, and not evidence of none either: say so when asking.
 - **Unscored and blocked runs are not passes or fails.** Fix the cause, then rerun them.
-- **A rule that fails even with the full text** is not "does nothing": run
-  `/tenet-manager:troubleshoot-tenet`, since the test is at fault more often than the rule.
+- **A rule that fails even with the full text** is not "does nothing": the test is at fault more
+  often than the rule. Run `run_eval.py check-reply` on a reply that keeps the rule; if that fails,
+  fix the check. If it passes, open the failing runs (the `trace` path on each row of
+  `results.jsonl`) and look for refused tools, a missing file, or Claude stopping to ask.
 - **Check the judge** once per new kind of check: `run_eval.py check-judge`.
 
 ## 5. Act on it: apply what is proven, ask about the rest
@@ -96,7 +101,7 @@ is reworded, not tested; a line that passes still has to pass the behaviour runs
 | verdict | what to do |
 |---|---|
 | needed, and the candidate keeps every test (or does better) | apply the candidate |
-| Claude does it anyway (2+ tests pass as well with no file) | move it out to the "no longer needed" memory note, and keep its tests |
+| Claude does it anyway (2+ tests pass as well with no file) | move it out to a "no longer needed" note kept outside the file, and keep its tests |
 | candidate loses a test | ask: reword and retest, or keep it in full |
 | small or unclear effect | ask: write more tests, keep, or move to memory |
 | fails either way | troubleshoot first, then ask: reword once more, or a hook |
@@ -125,14 +130,14 @@ without spend 0.58).
 
 ## Scripts — when to use each
 
-All live in other skills of this plugin and of tenet-manager.
+The scripts live in other skills of this plugin. The rows with no script are done by hand.
 
 | script | what it does | when | command |
 |---|---|---|---|
 | `write_evals.py check` | refuses a malformed test file; warns about prompts a folder can't hold | before any run | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/write-evals/scripts/write_evals.py check --cases <file>` |
 | `run_eval.py check-reply` | scores a reply you wrote that keeps the rule; exit 1 means the check is too strict | for each new test | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/weigh-sentences/scripts/run_eval.py check-reply --cases <file> --case <id> --reply <txt> [--tools <json>]` |
-| `interpret.py` | a clean session reads each line; reword until it covers the full rule | before any behaviour run on a new line | see `/tenet-manager:split-tenets` step 2c |
+| by hand | a clean session reads each line; reword until it covers the full rule | before any behaviour run on a new line | the `claude -p --safe-mode` call in section 2b |
 | `run_eval.py run` | runs one version on the tests | once per version | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/weigh-sentences/scripts/run_eval.py run --cases <file> --claude-md <file> [--extra-files <dir>] --allow-tools … --runs 2 --budget-usd <n> --out <dir>` |
-| `rule_diff.py` | per-rule verdicts and the review page; refuses uneven versions | after every version finished | see `/tenet-manager:split-tenets` step 4b |
-| `split_tenets.py apply` | writes the file with only the proven rules changed | section 5 | see `/tenet-manager:split-tenets` step 4d |
-| `diagnose.py` | why a rule's runs failed (test or rule) | a rule fails even with the file | see `/tenet-manager:troubleshoot-tenet` |
+| by hand | per-rule verdicts: average each version's `score` over the cases that guard a rule (find them in the cases file, where an expectation's `protects` names the rule; match by case id) | after every version finished | compare the `results.jsonl` in each version's `--out` folder |
+| by hand | a copy of the file with only the proven rules changed | section 5 | edit the copy, then `diff <file> <copy>` to check nothing else moved |
+| by hand | why a rule's runs failed (test or rule) | a rule fails even with the file | `run_eval.py check-reply` (above), then read the failing runs' `trace` files (section 4) |

@@ -41,7 +41,9 @@ TOOLS = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 
 
 def log(ev, **kv):
-    parts = " ".join(f"{k}={json.dumps(v) if isinstance(v, str) and re.search(r'\s', v) else v}" for k, v in kv.items())
+    # Quoted outside the f-string: a backslash inside one is a syntax error before Python 3.12.
+    shown = {k: json.dumps(v) if isinstance(v, str) and re.search(r"\s", v) else v for k, v in kv.items()}
+    parts = " ".join(f"{k}={v}" for k, v in shown.items())
     print(f"{datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')} pid={os.getpid()} ev={ev} {parts}",
           file=sys.stderr, flush=True)
 

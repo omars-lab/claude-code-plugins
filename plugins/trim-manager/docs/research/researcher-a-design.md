@@ -1,7 +1,7 @@
 # Researcher A: what the research means for trim-manager
 
 Sources and exact quotes: `researcher-a-sources.md` next to this file. Plan read:
-`../plan.md` (2026-12-06).
+the plugin's build plan of 2026-12-06, not shipped here.
 
 ## The short version
 
@@ -163,7 +163,7 @@ too much, the lever is fewer sentences reaching confirmation, not fewer runs per
   either changes.
 - **Model drift.** Results hold for one model. Anthropic cut 80% of its own prompt for the newer
   models; a sentence needed today may not be next release, and the reverse.
-- **Held text.** Mined cases from hifth sessions can contain text that must not leave the repo. The
+- **Held text.** Mined cases can contain text that must not leave the repo. The
   plan's paraphrasing case writer covers it; add a check that fails loud if a case file contains a
   long verbatim run from a transcript.
 - **Cost of `--resume` cases.** Two-turn cases cost about double; keep them for corrections only.

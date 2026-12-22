@@ -35,7 +35,7 @@ Ask with `AskUserQuestion` what they want, then hand over:
 | Prove a hook changes what Claude does (no hook, current, candidate), and check a hook's effect in past logs | `/trim-manager:ab-test-hooks` |
 | Test which sections and sentences of a file matter | `/trim-manager:weigh-sentences` |
 
-The design, the research behind it and what changed while building it are in `docs/` in this plugin.
+The research behind it and what changed while building it are in `docs/` in this plugin.
 
 ## Plugin map
 
