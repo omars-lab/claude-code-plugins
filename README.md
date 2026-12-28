@@ -1,5 +1,11 @@
 # Claude Code plugins
 
+![Claude Code plugins: loops, sessions and checks that hold agents to the goal](docs/media/banner.svg)
+
+[![Claude Code plugins](https://img.shields.io/badge/Claude_Code-4_plugins-24557f?logo=claude&logoColor=white)](plugins/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-24557f)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/omars-lab/claude-code-plugins?color=24557f)](https://github.com/omars-lab/claude-code-plugins/commits)
+
 Claude Code plugins I have shared. Each one is checked for secrets and private details before it
 goes up here.
 
@@ -19,10 +25,15 @@ from:
 
 ## loop-manager
 
-```
-issue -> critic -> goal.md -> builder <-> "done?" hook (runs your check) -> 3 reviewers
-      -> findings back to the builder, once -> pull request (you merge)
-      -> optimizer -> one piece of guidance for the next run
+```mermaid
+flowchart LR
+  issue([Issue]) --> critic[Critic] --> goal[/goal.md/] --> builder[Builder]
+  builder --> check{Your check<br/>passes?}
+  check -- not yet --> builder
+  check -- met --> reviewers[Three reviewers]
+  reviewers -- findings, once --> builder
+  reviewers --> pr([Pull request<br/>you merge])
+  pr --> optimizer[Optimizer] --> tip[/One tip for<br/>the next run/]
 ```
 
 - A **critic** turns the issue into a goal: done when, the files to leave alone, and the
@@ -79,10 +90,6 @@ after you say yes), turns each open decision into a task asked one at a time, an
 session is going in circles, stops to write down the goal and a plan. Its log reader needs only
 Python 3: `python3 plugins/session-manager/skills/unblock/scripts/session_stalls.py --help`.
 
-## License
-
-MIT
-
 ## trim-manager
 
 A rule in CLAUDE.md or a skill can sit there for months and change nothing. trim-manager tests
@@ -111,3 +118,7 @@ node <skill>/scripts/pr-checks.mjs status                         # each listed 
 - GitHub can require checks on a public repo, or on a private one only on a paid plan. On a free
   private repo the statuses still show on the pull request; nothing enforces them.
 - Needs git, Node 18 or later and the GitHub CLI (`gh`), signed in. No installs.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
