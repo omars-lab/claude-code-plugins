@@ -149,15 +149,15 @@ class Health(unittest.TestCase):
         for v in self.env.values():
             self.assertNotIn(f" {v} ", out)
 
-    def test_audit_seed_ending_tomorrow_is_only_noted(self):
-        soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1, hours=20)
+    def test_audit_week_long_seed_is_only_noted(self):
+        soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7, hours=20)
         self.rows["id-seed"]["expires_on"] = soon.strftime("%Y-%m-%dT%H:%M:%SZ")
         rc, out = self.run_mode("audit")
         self.assertEqual(rc, 0, out)
         self.assertIn("(a seed)", out)
 
-    def test_audit_flags_a_week_long_seed(self):
-        later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)
+    def test_audit_flags_a_seed_that_lives_longer_than_a_week(self):
+        later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=9)
         self.rows["id-seed"]["expires_on"] = later.strftime("%Y-%m-%dT%H:%M:%SZ")
         self.assertEqual(self.run_mode("audit")[0], 1)
 

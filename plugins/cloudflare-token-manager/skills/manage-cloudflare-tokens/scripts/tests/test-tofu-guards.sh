@@ -91,8 +91,10 @@ ahead() { python3 -c 'import datetime as d,sys;print((d.datetime.now(d.timezone.
 
 seed_run "$(ahead 44)"
 [ "$rc" = 0 ] && grep -q accepted <<<"$out" && ok "takes a seed that ends tomorrow" || bad "seed tomorrow: rc=$rc $out"
-seed_run "$(ahead 72)"
-[ "$rc" = 2 ] && grep -q "end date to tomorrow" <<<"$out" && ok "refuses a seed that lives three days" || bad "seed 3 days: rc=$rc $out"
+seed_run "$(ahead 191)"
+[ "$rc" = 0 ] && grep -q accepted <<<"$out" && ok "takes the week the dashboard offers, to the end of its last day" || bad "seed a week: rc=$rc $out"
+seed_run "$(ahead 216)"
+[ "$rc" = 2 ] && grep -q "at most 7 days out" <<<"$out" && ok "refuses a seed that lives nine days" || bad "seed 9 days: rc=$rc $out"
 seed_run null
 [ "$rc" = 2 ] && grep -q "never expires" <<<"$out" && ok "refuses a seed that never ends" || bad "seed never: rc=$rc $out"
 

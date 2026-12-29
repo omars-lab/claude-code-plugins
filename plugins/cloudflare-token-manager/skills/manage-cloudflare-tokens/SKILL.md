@@ -7,7 +7,7 @@ description: Cloudflare API tokens as code, shared by every repo. One short-live
 
 A repo lists every Cloudflare token it needs in one file, `tokens.tf`: its name, what it may do,
 and which `.env` variable gets its value. OpenTofu makes the live tokens match that file. The person
-starts each change with a **seed token** that lives at most a day; nothing else needs a dashboard
+starts each change with a **seed token** that lives at most a week; nothing else needs a dashboard
 click.
 
 **Claude never types, pastes, reads or prints a token value.** Claude runs only `make tokens-plan`,
@@ -18,7 +18,7 @@ click.
 
 ```mermaid
 flowchart LR
-  P["Person, own terminal:<br/>seed token, ends tomorrow"] -- "hidden prompt, never saved" --> T["tofu.sh apply<br/>(OpenTofu in Docker)"]
+  P["Person, own terminal:<br/>seed token, a week at most"] -- "hidden prompt, never saved" --> T["tofu.sh apply<br/>(OpenTofu in Docker)"]
   F["repo: tokens.tf<br/>(locals only)"] --> T
   C["this skill: tf/core.tf<br/>+ tf/versions.tf"] -- "copied in each run" --> T
   T --> E[(".env (dotenvx)<br/>one variable per value")]
@@ -27,7 +27,7 @@ flowchart LR
 ```
 
 - **The seed** comes from the dashboard template "Create Additional Tokens" (User > API Tokens >
-  Edit). `tofu.sh` refuses one that ends later than tomorrow (the dashboard offers a week: change it), offers to delete it however the run ends (an exit trap), checks it with Cloudflare's verify
+  Edit). `tofu.sh` refuses one that lives more than 7 days (the dashboard offers a week), offers to delete it however the run ends (an exit trap), checks it with Cloudflare's verify
   call, and at the end, also after a failure, offers to delete it. It is a master key.
 - **The shared core** (`tf/core.tf`) holds the resources, the permission lookup and the outputs. The
   repo's `tokens.tf` holds only a `locals` block. `tofu.sh` copies the core in as
@@ -61,7 +61,7 @@ flowchart LR
 
 1. Open the Cloudflare dashboard. Go to My Profile > API Tokens > Create Token.
 2. Pick the template "Create Additional Tokens".
-3. Set the end date to tomorrow. Create the token. Copy it.
+3. Keep the end date it offers (a week), or pick a sooner one. Create the token. Copy it.
 4. In your own terminal, in the repo, run `make tokens-apply`.
 5. Paste the seed at the prompt. Nothing shows while you paste.
 6. Read the plan. Type `y` to apply it, or press Enter to stop.
@@ -135,4 +135,4 @@ TaskCreate({ subject: "Audit", description: "make tokens-audit exits 0", activeF
   paste a token into the chat.
 - Don't commit `terraform.tfstate`, `*.tfplan` or the `zz-managed-*.tf` copies.
 - Don't hard-code a permission group id, an account id, or a LastPass item in this skill.
-- Don't make a seed that lives longer than a day; delete it after the run.
+- Don't make a seed that lives longer than a week; delete it after the run.

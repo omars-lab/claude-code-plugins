@@ -4,7 +4,7 @@ One wide Cloudflare token that never ends is easy to make and bad to lose. This 
 one narrow token per job, listed in a file you can read in a pull request.
 
 1. Your repo's `tokens.tf` says each token's name, what it may do, and which `.env` variable gets it.
-2. You make one **seed** token on the Cloudflare dashboard. It must end tomorrow at the latest.
+2. You make one **seed** token on the Cloudflare dashboard. It may live a week at most.
 3. In your own terminal, `make tokens-first-run` asks for the seed at a hidden prompt, shows the plan,
    makes the tokens, saves them encrypted, tries them, and offers to delete the seed.
 

@@ -34,7 +34,7 @@ tokens-first-run: ## A repo's first tokens in one go: env file, seed, tokens, La
 	  MAKE="$(MAKE)" bash "$(TOKENS_SKILL)/scripts/first-run.sh"
 tokens-plan: ## What the token code would change on Cloudflare (uses the read token; safe to run any time)
 	@$(TOFU) plan
-tokens-apply: ## Make the tokens match tokens.tf. In your own terminal: asks for a one-day seed token, shows the plan, asks first, saves new values into .env
+tokens-apply: ## Make the tokens match tokens.tf. In your own terminal: asks for a short-lived seed token, shows the plan, asks first, saves new values into .env
 	@$(TOFU) apply
 tokens-rotate: ## Give one token a new value: TOKEN=user.<key> | account.<key> | r2.<key>. In your own terminal
 	@test -n "$(TOKEN)" || { echo "Say which: make tokens-rotate TOKEN=user.<key>" >&2; exit 2; }

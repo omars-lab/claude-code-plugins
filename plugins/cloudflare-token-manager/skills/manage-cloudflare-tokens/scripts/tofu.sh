@@ -35,11 +35,11 @@ lib="$skill/scripts/lib"
 # receives the seed, the state passphrase and every token value.
 image="ghcr.io/opentofu/opentofu:1.13.11"
 api="https://api.cloudflare.com/client/v4"
-# A seed ends tomorrow at the latest. Whole days left, rounded down, so "tomorrow" counts as 1 or 0.
-# The dashboard offers a week by default: change that date when you make the seed.
+# A seed may live a week, which is what the dashboard offers;
+# a one-day limit lasted a few hours). Whole days left, rounded down.
 # It is still offered for deletion at the end of every run (the EXIT trap below) and flagged by the
 # monthly audit while it lives.
-seed_max_days=1
+seed_max_days=7
 tty=/dev/tty
 # Tests set TOFU_TTY to a path that does not exist, to check the no-terminal stop. It is used ONLY
 # by need_tty, so it can make a run stop, never feed the seed prompt from a file.
@@ -168,7 +168,7 @@ need_tty() {
 
 read_seed() {
   echo "Seed token: dashboard → My Profile → API Tokens → Create Token → template" >&2
-  echo "\"Create Additional Tokens\", end date tomorrow. Paste it below (nothing shows)." >&2
+  echo "\"Create Additional Tokens\", end date at most $seed_max_days days out. Paste it below (nothing shows)." >&2
   IFS= read -rs -p "Seed token: " SEED <"$tty"; echo >&2
   [ -n "$SEED" ] || die "No seed token given."
   local v; v=$(cf SEED "$api/user/tokens/verify") || die "Could not reach Cloudflare to check the seed." 1
@@ -178,8 +178,8 @@ read_seed() {
 import json,sys,datetime as dt
 e=json.load(sys.stdin)["result"].get("expires_on")
 print("none" if not e else (dt.datetime.fromisoformat(e.replace("Z","+00:00"))-dt.datetime.now(dt.timezone.utc)).days)' <<<"$v")
-  [ "$days" != none ] || die "The seed token never expires. Make a new one that ends tomorrow, and delete this one."
-  [ "$days" -le "$seed_max_days" ] || die "The seed token lives $days more days. Edit its end date to tomorrow on the dashboard, then run this again."
+  [ "$days" != none ] || die "The seed token never expires. Make a new one that ends within $seed_max_days days, and delete this one."
+  [ "$days" -le "$seed_max_days" ] || die "The seed token lives $days more days. Edit its end date on the dashboard to at most $seed_max_days days out, then run this again."
   export CLOUDFLARE_API_TOKEN="$SEED"
 }
 

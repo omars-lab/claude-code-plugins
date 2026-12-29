@@ -44,7 +44,7 @@ cat >&2 <<'TXT'
 Make the seed now:
   1. Open https://dash.cloudflare.com/profile/api-tokens and press Create Token.
   2. Pick the template "Create Additional Tokens".
-  3. Set the end date to TOMORROW (Cloudflare offers a week). Create it and copy it.
+  3. Keep the end date Cloudflare offers (a week), or pick a sooner one. Create it and copy it.
   4. Paste it below, read the plan, and type y.
   5. At "Delete the seed token now?", press Enter.
 

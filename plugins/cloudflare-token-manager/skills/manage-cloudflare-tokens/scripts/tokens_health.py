@@ -32,7 +32,7 @@ API = os.environ.get("CF_API_BASE", "https://api.cloudflare.com/client/v4")
 WARN_DAYS = int(os.environ.get("TOKEN_WARN_DAYS", "30"))
 READ_VAR = os.environ.get("TOKENS_READ_VAR") or "CF_READ_TOKEN"
 ACCOUNT_VAR = os.environ.get("TOKENS_ACCOUNT_VAR") or "CF_ACCOUNT_ID"
-SEED_MAX_DAYS = 1  # tofu.sh refuses a seed that lives longer
+SEED_MAX_DAYS = 7  # tofu.sh refuses a seed that lives longer
 FIX = "In your own terminal: change expires_on in tokens.tf (a PR), then make tokens-apply (same value)."
 
 
@@ -178,7 +178,7 @@ def audit(tokens: dict) -> int:
             d = days_left(r.get("expires_on"))
             if d is None or d > SEED_MAX_DAYS:
                 print(f"✗ \"{r['name']}\" can make tokens and {'never expires' if d is None else f'ends in {d} days'}."
-                      " Delete it on the dashboard (make tokens-apply asks for a fresh one-day seed when needed).")
+                      " Delete it on the dashboard (make tokens-apply asks for a fresh short-lived seed when needed).")
                 bad = 1
             else:
                 print(f"! \"{r['name']}\" can make tokens (a seed); ends in {d} days. Delete it once its run is done.")
