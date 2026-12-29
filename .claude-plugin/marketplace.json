@@ -57,7 +57,7 @@
       "name": "pr-checks-manager",
       "source": "./plugins/pr-checks-manager",
       "description": "Make checks that run on your own machine count as GitHub required checks: each posts a local/<name> commit status that branch protection requires before a merge",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "category": "development",
       "keywords": [
         "github",
@@ -65,6 +65,21 @@
         "status-checks",
         "branch-protection",
         "code-review"
+      ]
+    },
+    {
+      "name": "pixel-art-manager",
+      "source": "./plugins/pixel-art-manager",
+      "description": "Pixel art kept as plain text (a colour list and one character grid per frame), drawn as a looping GIF with real transparency, an animated SVG that plays inside an <img> tag with no script, or a numbered contact sheet of every frame.",
+      "version": "0.1.0",
+      "category": "design",
+      "keywords": [
+        "pixel-art",
+        "animation",
+        "gif",
+        "svg",
+        "sprite",
+        "readme"
       ]
     }
   ]
