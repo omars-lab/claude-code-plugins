@@ -1,0 +1,41 @@
+# A heart that beats: four 8x8 frames.
+ms: 160
+color R #e53935
+color r #731c1a
+color W #ffffff
+
+........
+.RR..RR.
+RWRRRRRR
+RRRRRRRR
+.RRRRRR.
+..RRRR..
+...RR...
+........
+
+........
+........
+..R..R..
+.RWRRRR.
+.RRRRRR.
+..RRRR..
+...RR...
+........
+
+........
+.RR..RR.
+RWRRRRRR
+RRRRRRRR
+.RRRRRR.
+..RRRR..
+...RR...
+........
+
+.rr..rr.
+rRRrrRRr
+RWRRRRRR
+RRRRRRRR
+RRRRRRRR
+.RRRRRR.
+..RRRR..
+...RR...

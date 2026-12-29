@@ -2,7 +2,8 @@
 
 ![Claude Code plugins: loops, sessions and checks that hold agents to the goal](docs/media/banner.svg)
 
-[![Claude Code plugins](https://img.shields.io/badge/Claude_Code-4_plugins-24557f?logo=claude&logoColor=white)](plugins/)
+[![Claude Code plugins](https://img.shields.io/badge/Claude_Code-5_plugins-24557f?logo=claude&logoColor=white)](plugins/)
+[![checks](https://github.com/omars-lab/claude-code-plugins/actions/workflows/checks.yml/badge.svg)](https://github.com/omars-lab/claude-code-plugins/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-24557f)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/omars-lab/claude-code-plugins?color=24557f)](https://github.com/omars-lab/claude-code-plugins/commits)
 
@@ -22,6 +23,7 @@ from:
 | [session-manager](plugins/session-manager/) | One Claude Code session manages the others on a goal: priorities, approvals in one place, a status every ten minutes. `unblock` finds what kept one session waiting on you | `/plugin install session-manager@omars-lab` |
 | [trim-manager](plugins/trim-manager/) | Test which lines of a CLAUDE.md, skill or hook change what Claude does: cases from your own sessions, run with and without each part, and a proposed trim you read before applying | `/plugin install trim-manager@omars-lab` |
 | [pr-checks-manager](plugins/pr-checks-manager/) | Checks that run on your own machine (tests, a Claude code review) post their pass or fail to the pull request as a GitHub commit status, next to CI; on a public or paid repo, branch protection can require them | `/plugin install pr-checks-manager@omars-lab` |
+| [pixel-art-manager](plugins/pixel-art-manager/) | Pixel art kept as text, drawn as a looping GIF, an animated SVG that plays in a README with no script, or a contact sheet of every frame | `/plugin install pixel-art-manager@omars-lab` |
 
 ## loop-manager
 
@@ -118,6 +120,33 @@ node <skill>/scripts/pr-checks.mjs status                         # each listed 
 - GitHub can require checks on a public repo, or on a private one only on a paid plan. On a free
   private repo the statuses still show on the pull request; nothing enforces them.
 - Needs git, Node 18 or later and the GitHub CLI (`gh`), signed in. No installs.
+
+## pixel-art-manager
+
+Pixel art stays readable and diffable as text: a colour list, then one character per pixel and a blank line
+between frames. `animate-pixels` draws that one file three ways, so they can't drift apart: a looping GIF with a
+fixed palette and real transparency; an animated SVG that plays inside an `<img>` tag (a GitHub README, a site
+card) with no script, whose first frame is the still that reduced motion shows; and a contact sheet of every frame,
+numbered, for review.
+
+```
+pixel_anim.py check <sprite>
+pixel_anim.py gif   <sprite> -o out.gif --scale 8
+pixel_anim.py svg   <sprite> -o out.svg [--dot round --gap 0.12]
+pixel_anim.py sheet <sprite> -o sheet.png
+```
+
+Needs Python 3.10 or later and `uv`, which fetches Pillow for the GIF and PNG outputs.
+
+## Working on this repo
+
+Every commit and pull request is scanned for secrets with [gitleaks](https://github.com/gitleaks/gitleaks):
+the committed hook scans what you stage, and CI scans the whole history. Turn the hook on once per clone:
+
+```
+brew install gitleaks
+make install-hooks
+```
 
 ## License
 

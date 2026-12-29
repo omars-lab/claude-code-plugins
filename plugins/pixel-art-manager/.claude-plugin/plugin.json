@@ -1,0 +1,9 @@
+{
+  "name": "pixel-art-manager",
+  "description": "Pixel art kept as plain text (a grid of characters and a colour list), drawn as a looping GIF with a fixed palette and real transparency, an animated SVG that plays inside an <img> tag with no script, or a numbered contact sheet of every frame.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Omar Eid"
+  },
+  "license": "MIT"
+}

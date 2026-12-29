@@ -1,0 +1,3 @@
+#!/bin/sh
+# Committed hook: every check lives in the Makefile's pre-commit target.
+exec make -s pre-commit
