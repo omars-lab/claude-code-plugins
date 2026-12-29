@@ -1,0 +1,9 @@
+{
+  "name": "cloudflare-token-manager",
+  "description": "Cloudflare API tokens as code: declare each narrow token in one file, make them all from a seed token that lives at most a day, and check, rotate and audit them. Claude never sees a value.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Omar Eid"
+  },
+  "license": "MIT"
+}

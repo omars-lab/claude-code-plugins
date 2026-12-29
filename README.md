@@ -2,7 +2,7 @@
 
 ![Claude Code plugins: loops, sessions and checks that hold agents to the goal](docs/media/banner.svg)
 
-[![Claude Code plugins](https://img.shields.io/badge/Claude_Code-5_plugins-24557f?logo=claude&logoColor=white)](plugins/)
+[![Claude Code plugins](https://img.shields.io/badge/Claude_Code-6_plugins-24557f?logo=claude&logoColor=white)](plugins/)
 [![checks](https://github.com/omars-lab/claude-code-plugins/actions/workflows/checks.yml/badge.svg)](https://github.com/omars-lab/claude-code-plugins/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-24557f)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/omars-lab/claude-code-plugins?color=24557f)](https://github.com/omars-lab/claude-code-plugins/commits)
@@ -24,6 +24,7 @@ from:
 | [trim-manager](plugins/trim-manager/) | Test which lines of a CLAUDE.md, skill or hook change what Claude does: cases from your own sessions, run with and without each part, and a proposed trim you read before applying | `/plugin install trim-manager@omars-lab` |
 | [pr-checks-manager](plugins/pr-checks-manager/) | Checks that run on your own machine (tests, a Claude code review) post their pass or fail to the pull request as a GitHub commit status, next to CI; on a public or paid repo, branch protection can require them | `/plugin install pr-checks-manager@omars-lab` |
 | [pixel-art-manager](plugins/pixel-art-manager/) | Pixel art kept as text, drawn as a looping GIF, an animated SVG that plays in a README with no script, or a contact sheet of every frame | `/plugin install pixel-art-manager@omars-lab` |
+| [cloudflare-token-manager](plugins/cloudflare-token-manager/) | One narrow Cloudflare token per job, declared in a file and made from a seed token that lives at most a day; Claude never sees a value | `/plugin install cloudflare-token-manager@omars-lab` |
 
 ## loop-manager
 
