@@ -35,8 +35,7 @@ lib="$skill/scripts/lib"
 # receives the seed, the state passphrase and every token value.
 image="ghcr.io/opentofu/opentofu:1.13.11"
 api="https://api.cloudflare.com/client/v4"
-# A seed may live a week, which is what the dashboard offers;
-# a one-day limit lasted a few hours). Whole days left, rounded down.
+# A seed may live a week, which is what the dashboard offers. Whole days left, rounded down.
 # It is still offered for deletion at the end of every run (the EXIT trap below) and flagged by the
 # monthly audit while it lives.
 seed_max_days=7
