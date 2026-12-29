@@ -1,0 +1,11 @@
+# Gitleaks configuration for claude-code-plugins.
+# Builds on the default rules (cloud keys, tokens, private keys, high-entropy strings).
+# Add a narrow allowlist entry only when a real false alarm shows up, with a comment on why.
+#
+#   make pre-commit    scans what is about to be committed
+#   make secret-scan   scans the whole history
+
+title = "claude-code-plugins gitleaks config"
+
+[extend]
+useDefault = true

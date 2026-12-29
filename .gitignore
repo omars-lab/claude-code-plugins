@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .devloop/
+.DS_Store
+.env*
+*.pem
+*.key
