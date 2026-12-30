@@ -72,8 +72,8 @@ The template does not give that; add it by hand when the first account token is 
 
 ## Adopt it in a repo
 
-1. **Settings.** In the repo's `.env` (gitignored, dotenvx): the account id under any name, for
-   example `CF_ACCOUNT_ID`. It is not secret, but it comes from `.env`, never from a script.
+1. **Ignore the env files.** `.env` and `.env.keys` must both be in the repo's `.gitignore`. The first
+   run makes them, encrypted with dotenvx, and stops if git would track either one.
 2. **The token file.** Make the token folder (for example `infra/tokens/`) with `tokens.tf` copied
    from `examples/tokens.tf`. Declare all four locals: `expires_on`, `user_tokens`,
    `account_tokens`, `r2_tokens` (use `{}` for an empty map). Declare a **read token** with User >
@@ -86,19 +86,19 @@ The template does not give that; add it by hand when the first account token is 
    ```make
    TOKENS_DIR := infra/tokens
    TOKENS_STATE_ITEM := dotenvx\<group>/<repo>/tofu-tokens-state
-   TOKENS_ACCOUNT_VAR := CF_ACCOUNT_ID
+   TOKENS_KEYS_ITEM := dotenvx\<group>/<repo>/env-keys
+   TOKENS_ACCOUNT_ID := <your Cloudflare account id; not a secret>
    TOKENS_MK ?= $(shell ls -d $(HOME)/.claude/plugins/cache/*/cloudflare-token-manager/*/skills/manage-cloudflare-tokens/tokens.mk 2>/dev/null | sort -V | tail -1)
    ifneq ($(TOKENS_MK),)
    include $(TOKENS_MK)
    else
    tokens-%:
-   	@echo "cloudflare-token-manager (with manage-cloudflare-tokens) is not installed: /plugin install cloudflare-token-manager" >&2; exit 2
+   	@echo "cloudflare-token-manager (with manage-cloudflare-tokens) is not installed: /plugin install cloudflare-token-manager@omars-lab" >&2; exit 2
    endif
    ```
    `TOKENS_AFTER_SAVE` is optional: a command (no single quotes) run after new values are saved,
    for example to copy them to other repos.
-5. **First run (the person).** `lpass login <email>`, then `make tokens-first-run`. It needs
-   `TOKENS_ACCOUNT_ID` and `TOKENS_KEYS_ITEM` in the Makefile. Then `make tokens-audit`.
+5. **First run (the person).** `lpass login <email>`, then `make tokens-first-run`. Then `make tokens-audit`.
 
 ### One-bucket R2 tokens (not yet tested live)
 
