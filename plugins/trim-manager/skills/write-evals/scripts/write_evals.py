@@ -12,7 +12,7 @@ A case is one line of cases.jsonl:
 
     {"id": "decide-1a2b3c4d", "skill": "decide", "source": "mined|made-up|origin-story",
      "prompt": "…", "follow_ups": ["…"],
-     "expect": [{"kind": "fired|not_fired|contains|not_contains|ran|not_ran|judged", "value": "…",
+     "expect": [{"kind": "fired|not_fired|contains|not_contains|ran|not_ran|judged|scored_by", "value": "…",
                  "from": "trigger|expectation|correction", "protects": "heading or sentence start"}],
      "held_back": false}
 
@@ -34,7 +34,7 @@ import re
 import sys
 from pathlib import Path
 
-KINDS = {"fired", "not_fired", "contains", "not_contains", "ran", "not_ran", "judged"}
+KINDS = {"fired", "not_fired", "contains", "not_contains", "ran", "not_ran", "judged", "scored_by"}
 FROMS = {"trigger", "expectation", "correction"}
 SOURCES = {"mined", "made-up", "origin-story"}
 COPY_RUN = 8
@@ -76,7 +76,17 @@ def validate(case):
             parts = Path(rel).parts
             if Path(rel).is_absolute() or ".." in parts or rel.startswith("~"):
                 out.append(f"files path {rel!r} would land outside the run folder; use a path inside it")
+    copy, collect = case.get("copy", {}), case.get("collect", [])
+    if not isinstance(copy, dict) or not all(isinstance(v, str) and Path(v).is_file() for v in copy.values()):
+        out.append("copy must map a path in the run folder to a file on this machine")
+    if not isinstance(collect, list) or not all(isinstance(x, str) for x in collect):
+        out.append("collect must be a list of paths in the run folder")
+    for rel in [*(copy if isinstance(copy, dict) else []), *(collect if isinstance(collect, list) else [])]:
+        if Path(str(rel)).is_absolute() or ".." in Path(str(rel)).parts or str(rel).startswith("~"):
+            out.append(f"copy or collect path {rel!r} is outside the run folder; use a path inside it")
     exp = case.get("expect")
+    if any(isinstance(e, dict) and e.get("kind") == "scored_by" for e in (exp if isinstance(exp, list) else [])) and not collect:
+        out.append("a scored_by check needs a collect list: the files to score")
     if not isinstance(exp, list) or not exp:
         out.append("expect needs at least one expectation")
         return out
@@ -86,7 +96,7 @@ def validate(case):
             out.append(f"expect[{i}].kind must be one of {sorted(KINDS)}")
         if e.get("from") not in FROMS:
             out.append(f"expect[{i}].from must be one of {sorted(FROMS)}")
-        if k in ("contains", "not_contains", "ran", "not_ran", "judged") and not (isinstance(e.get("value"), str) and e["value"].strip()):
+        if k in ("contains", "not_contains", "ran", "not_ran", "judged", "scored_by") and not (isinstance(e.get("value"), str) and e["value"].strip()):
             out.append(f"expect[{i}] ({k}) needs a value")
         if k in ("contains", "not_contains", "ran", "not_ran"):
             try:

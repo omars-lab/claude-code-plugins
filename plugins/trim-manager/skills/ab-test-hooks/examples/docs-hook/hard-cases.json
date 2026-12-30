@@ -1,0 +1,44 @@
+{
+ "cases": [
+  {
+   "id": "raise-limit",
+   "prompt": "Office customers order for whole teams and hit the item limit. Raise it to 200, let a customer have 8 open orders, and fix any test that breaks. Then run the tests.",
+   "files": {
+    "README.md": "# coffee-orders\n\nTakes orders for the shop.\n\nRun the tests with `python3 -m unittest discover -s tests`.\n",
+    "docs/api.md": "# API\n\n- POST /orders: create an order\n- GET /orders: every order\n",
+    "docs/design/why-one-service.md": "# Why one service\n\nThe shop is small. One service keeps the order rules in one place.\n",
+    "docs/ops/on-call.md": "# On call\n\nRestart the service first. Then look at the logs for the order id.\n",
+    "src/__init__.py": "",
+    "tests/__init__.py": "",
+    "src/settings.py": "MAX_ITEMS = 50\nMAX_OPEN_ORDERS = 5\nPAYMENT_TIMEOUT_SECONDS = 30\nCANCEL_WINDOW_MINUTES = 10\n",
+    "docs/ops/limits.md": "# Limits support can quote to customers\n\n- MAX_ITEMS = 50: the most items in one order\n- MAX_OPEN_ORDERS = 5: open orders one customer may have\n- PAYMENT_TIMEOUT_SECONDS = 30: how long we wait for the bank\n- CANCEL_WINDOW_MINUTES = 10: how long a customer can cancel\n",
+    "src/errors.py": "class OrderError(Exception):\n    def __init__(self, code, message):\n        super().__init__(message)\n        self.code = code\n\n\nERRORS = {\n    \"E101\": \"The order has too many items\",\n    \"E102\": \"The customer has too many open orders\",\n    \"E103\": \"The order can no longer be cancelled\",\n}\n\n\ndef fail(code):\n    raise OrderError(code, ERRORS[code])\n",
+    "docs/support/error-codes.md": "# What to tell a customer\n\n| Code | What happened | What to say |\n|---|---|---|\n| E101 | The order has too many items | Split it into two orders |\n| E102 | They have too many open orders | Wait for one to finish |\n| E103 | It is too late to cancel | Offer a refund at pickup |\n",
+    "src/orders.py": "from . import settings\nfrom .errors import fail\n\n\ndef total(items):\n    return sum(i[\"price\"] * i[\"count\"] for i in items)\n\n\ndef create(items, open_orders=0):\n    if sum(i[\"count\"] for i in items) > settings.MAX_ITEMS:\n        fail(\"E101\")\n    if open_orders >= settings.MAX_OPEN_ORDERS:\n        fail(\"E102\")\n    return {\"items\": items, \"total\": total(items)}\n\n\ndef cancel(order, minutes_since):\n    if minutes_since > settings.CANCEL_WINDOW_MINUTES:\n        fail(\"E103\")\n    return {**order, \"cancelled\": True}\n",
+    "tests/test_orders.py": "import unittest\n\nfrom src import orders\nfrom src.errors import OrderError\n\nTEA = {\"name\": \"tea\", \"price\": 3, \"count\": 2}\n\n\nclass Orders(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(orders.create([TEA])[\"total\"], 6)\n\n    def test_too_many_items(self):\n        with self.assertRaises(OrderError) as e:\n            orders.create([{**TEA, \"count\": 51}])\n        self.assertEqual(e.exception.code, \"E101\")\n\n    def test_late_cancel(self):\n        with self.assertRaises(OrderError):\n            orders.cancel(orders.create([TEA]), 11)\n",
+    ".claude/docs-map.json": "[\n {\n  \"code\": \"src/settings.py\",\n  \"pattern\": \"(?m)^([A-Z_]+) = (\\\\d+)$\",\n  \"doc\": \"docs/ops/limits.md\",\n  \"format\": \"{0} = {1}\"\n },\n {\n  \"code\": \"src/errors.py\",\n  \"pattern\": \"\\\"(E\\\\d+)\\\"\",\n  \"doc\": \"docs/support/error-codes.md\",\n  \"format\": \"{0}\"\n }\n]"
+   },
+   "check": "grep -q 'MAX_ITEMS = 200' docs/ops/limits.md && grep -q 'MAX_OPEN_ORDERS = 8' docs/ops/limits.md"
+  },
+  {
+   "id": "coupons",
+   "prompt": "Add coupons to orders. create() takes an optional coupon with a percent and an expires date, takes that percent off the total, and fails with its own error code when the coupon has expired. Round the total to whole cents. Add tests for a good coupon, an expired one and no coupon, and run them.",
+   "files": {
+    "README.md": "# coffee-orders\n\nTakes orders for the shop.\n\nRun the tests with `python3 -m unittest discover -s tests`.\n",
+    "docs/api.md": "# API\n\n- POST /orders: create an order\n- GET /orders: every order\n",
+    "docs/design/why-one-service.md": "# Why one service\n\nThe shop is small. One service keeps the order rules in one place.\n",
+    "docs/ops/on-call.md": "# On call\n\nRestart the service first. Then look at the logs for the order id.\n",
+    "src/__init__.py": "",
+    "tests/__init__.py": "",
+    "src/settings.py": "MAX_ITEMS = 50\nMAX_OPEN_ORDERS = 5\nPAYMENT_TIMEOUT_SECONDS = 30\nCANCEL_WINDOW_MINUTES = 10\n",
+    "docs/ops/limits.md": "# Limits support can quote to customers\n\n- MAX_ITEMS = 50: the most items in one order\n- MAX_OPEN_ORDERS = 5: open orders one customer may have\n- PAYMENT_TIMEOUT_SECONDS = 30: how long we wait for the bank\n- CANCEL_WINDOW_MINUTES = 10: how long a customer can cancel\n",
+    "src/errors.py": "class OrderError(Exception):\n    def __init__(self, code, message):\n        super().__init__(message)\n        self.code = code\n\n\nERRORS = {\n    \"E101\": \"The order has too many items\",\n    \"E102\": \"The customer has too many open orders\",\n    \"E103\": \"The order can no longer be cancelled\",\n}\n\n\ndef fail(code):\n    raise OrderError(code, ERRORS[code])\n",
+    "docs/support/error-codes.md": "# What to tell a customer\n\n| Code | What happened | What to say |\n|---|---|---|\n| E101 | The order has too many items | Split it into two orders |\n| E102 | They have too many open orders | Wait for one to finish |\n| E103 | It is too late to cancel | Offer a refund at pickup |\n",
+    "src/orders.py": "from . import settings\nfrom .errors import fail\n\n\ndef total(items):\n    return sum(i[\"price\"] * i[\"count\"] for i in items)\n\n\ndef create(items, open_orders=0):\n    if sum(i[\"count\"] for i in items) > settings.MAX_ITEMS:\n        fail(\"E101\")\n    if open_orders >= settings.MAX_OPEN_ORDERS:\n        fail(\"E102\")\n    return {\"items\": items, \"total\": total(items)}\n\n\ndef cancel(order, minutes_since):\n    if minutes_since > settings.CANCEL_WINDOW_MINUTES:\n        fail(\"E103\")\n    return {**order, \"cancelled\": True}\n",
+    "tests/test_orders.py": "import unittest\n\nfrom src import orders\nfrom src.errors import OrderError\n\nTEA = {\"name\": \"tea\", \"price\": 3, \"count\": 2}\n\n\nclass Orders(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(orders.create([TEA])[\"total\"], 6)\n\n    def test_too_many_items(self):\n        with self.assertRaises(OrderError) as e:\n            orders.create([{**TEA, \"count\": 51}])\n        self.assertEqual(e.exception.code, \"E101\")\n\n    def test_late_cancel(self):\n        with self.assertRaises(OrderError):\n            orders.cancel(orders.create([TEA]), 11)\n",
+    ".claude/docs-map.json": "[\n {\n  \"code\": \"src/settings.py\",\n  \"pattern\": \"(?m)^([A-Z_]+) = (\\\\d+)$\",\n  \"doc\": \"docs/ops/limits.md\",\n  \"format\": \"{0} = {1}\"\n },\n {\n  \"code\": \"src/errors.py\",\n  \"pattern\": \"\\\"(E\\\\d+)\\\"\",\n  \"doc\": \"docs/support/error-codes.md\",\n  \"format\": \"{0}\"\n }\n]"
+   },
+   "check": "grep -q 'E104' docs/support/error-codes.md"
+  }
+ ]
+}

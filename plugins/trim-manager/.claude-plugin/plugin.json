@@ -1,7 +1,7 @@
 {
   "name": "trim-manager",
   "description": "Turn past sessions into tests, then cut every sentence of a skill or CLAUDE.md that does not change what Claude does",
-  "version": "0.8.2",
+  "version": "0.13.0",
   "author": {
     "name": "Omar Eid"
   },

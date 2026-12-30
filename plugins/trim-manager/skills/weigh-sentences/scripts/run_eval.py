@@ -5,6 +5,9 @@
                     [--runs 2] [--model opus] [--judge-model haiku] [--concurrency 3]
                     [--held-back exclude|include|only] [--case GLOB] [--budget-usd 20]
                     [--allow-tools Bash Edit …] [--cache-dir DIR]
+                    [--mode normal|bare-match|simple] [--tools Bash Read …] [--strict-mcp]
+                    [--system-prompt TEXT] [--append-system-prompt-file FILE] [--max-run-usd N]
+                    [--walls] [--kit DIR] [--effort LEVEL] [--forbid REGEX …] [--wait-for-limit HOURS]
     run_eval.py check-judge [--judge-model haiku] [--min-agree 0.875]
     run_eval.py selftest
 
@@ -19,6 +22,30 @@ fired / not_fired / contains / not_contains are checked here for free; judged go
 Each (case, run, version) result is cached by a hash of everything that can change it, so an
 unchanged version is never paid for twice. Writes <out>/results.jsonl and prints a summary.
 Logs in the ev= shape to <out>/run.log and stderr.
+
+--mode says how much of Claude Code is on (checked with Claude Code 2.1.358, 2026-12-25):
+- normal      Claude Code's own prompt, plus the version under test.
+- simple      CLAUDE_CODE_SIMPLE=1 with a one-line system prompt. It never uses the saved claude.ai sign-in,
+              so it needs ANTHROPIC_API_KEY or --api-key-settings <file with apiKeyHelper>.
+- bare-match  the closest match on a plan sign-in: CLAUDE_CODE_SAFE_MODE=1 with the same one-line prompt.
+Both short modes turn CLAUDE.md files and skills off, so they are the "all off" version only: --claude-md,
+--skill-dir, --plugin-dir and --extra-files are refused with them. To put one piece back there, use
+--append-system-prompt-file; it reaches Claude as system prompt text, not the way a CLAUDE.md does.
+A system prompt does not remove the tools' own descriptions; only --tools does. For a fair comparison give
+every version the same --tools, and --strict-mcp so the account's connectors stay out.
+
+Each row also has "harm": how often the run asked the person something, refused tool calls, turns, tool calls,
+output tokens, context tokens on the first request, cost and seconds (null when a saved run predates them).
+
+For a task whose answer is a file (a drawing, a program), not a reply:
+- a case's "copy" {"reference.png": "/abs/path"} puts files in the run folder, and "collect" ["out.png"] keeps what
+  the run made, in <cache>/runs/<key>.files/;
+- the check {"kind": "scored_by", "value": "python3 score.py {files}/out.png"} runs that command (no shell; {files} is
+  the kept folder) and takes the number from 0 to 1 on its last line of output. A command that fails gives no score.
+- --kit DIR puts a folder of tools in every run (a whole Python, say: --walls hides one installed in the home folder).
+- --walls blocks reading outside the run folder, and the network. prove_bare.py checks that it holds.
+- --forbid REGEX: a run whose tool calls match is named (ev=forbidden) and gets no score.
+- --wait-for-limit HOURS: when the plan's usage limit stops a run, wait and start that run again, up to this long.
 """
 import argparse
 import concurrent.futures as cf
@@ -28,6 +55,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -67,6 +95,23 @@ def version_of(a, fixture):
     parts = [RUNNER_VERSION, fixture, tree_hash(a.plugin_dir), tree_hash(a.skill_dir), tree_hash(a.claude_md)]
     if getattr(a, "extra_files", None):
         parts.append("extra:" + tree_hash(a.extra_files))
+    mode = getattr(a, "mode", None) or "normal"
+    if mode != "normal":
+        parts.append(f"mode:{mode}")
+    if getattr(a, "system_prompt", None):
+        parts.append("system:" + a.system_prompt)
+    if getattr(a, "tools", None):
+        parts.append("tools:" + ",".join(a.tools))
+    if getattr(a, "strict_mcp", False):
+        parts.append("strict-mcp")
+    if getattr(a, "append_system_prompt_file", None):
+        parts.append("append:" + tree_hash(a.append_system_prompt_file))
+    if getattr(a, "effort", None):
+        parts.append("effort:" + a.effort)
+    if getattr(a, "walls", False):
+        parts.append("walls2:" + hashlib.sha256(json.dumps(WALLS, sort_keys=True).encode()).hexdigest()[:8])
+    if getattr(a, "kit", None):
+        parts.append("kit:" + tree_hash(a.kit))
     parts += [a.model, " ".join(a.allow_tools or [])]
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
@@ -87,13 +132,19 @@ def tree_hash(path):
 def parse_stream(text):
     """One turn from stream-json output: tools called, skills fired, final reply, cost, session id."""
     tools, result, cost, session, error, denied, refused = [], "", 0.0, None, None, [], set()
+    num_turns = output_tokens = context_tokens = loaded = None
     for line in text.splitlines():
         try:
             d = json.loads(line)
         except ValueError:
             continue
         t = d.get("type")
-        if t == "assistant":
+        if t == "system" and d.get("subtype") == "init":
+            loaded = {"tools": d.get("tools") or [], "skills": d.get("skills") or [], "permission_mode": d.get("permissionMode")}
+        elif t == "assistant":
+            usage = (d.get("message") or {}).get("usage")
+            if context_tokens is None and usage and not d.get("parent_tool_use_id"):
+                context_tokens = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             for b in (d.get("message") or {}).get("content") or []:
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     tools.append({"name": b.get("name"), "id": b.get("id"), "input": b.get("input") or {}})
@@ -101,6 +152,8 @@ def parse_stream(text):
             result = d.get("result") or ""
             cost = d.get("total_cost_usd") or 0.0
             session = d.get("session_id")
+            num_turns = d.get("num_turns")
+            output_tokens = (d.get("usage") or {}).get("output_tokens")
             denied = [x.get("tool_name") for x in d.get("permission_denials") or []]
             refused = {x.get("tool_use_id") for x in d.get("permission_denials") or []}
             if d.get("is_error"):
@@ -108,7 +161,90 @@ def parse_stream(text):
     for x in tools:
         if x["id"] and x["id"] in refused:
             x["denied"] = True
-    return {"tools": tools, "result": result, "cost": cost, "session": session, "error": error, "denied": denied}
+    return {"tools": tools, "result": result, "cost": cost, "session": session, "error": error, "denied": denied,
+            "num_turns": num_turns, "output_tokens": output_tokens, "context_tokens": context_tokens, "loaded": loaded}
+
+
+# A reply that ends by waiting for the person. Read from the end of the reply only: a question answered
+# further up does not count. `claude -p` has no AskUserQuestion tool (2.1.358), so runs ask in prose.
+GO_AHEAD = re.compile(
+    r"(?i)\b(?:please (?:confirm|approve)|(?:once|after|when|until|unless) you(?:'ve| have)? (?:confirm|approve|answer|reply|say|give|decide)"
+    r"|wait(?:ing)? (?:for|on) your|(?:need|awaiting) your (?:ok|okay|approval|go[- ]ahead|confirmation|answer)"
+    r"|let me know (?:if|whether|when|which)\b[^.?!]*\b(?:proceed|go ahead|continue|you(?:'d| would)? prefer)"
+    r"|(?:reply|say|answer) (?:with )?[\"'*`]*(?:yes|go|ok)\b)")
+OFFER = re.compile(r"(?i)\banything else\b|\b(?:want me to|shall I|should I|would you like(?: me)?(?: to)?) also\b|\bas well\?")
+LIST_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)]|[A-Da-d][.)])\s")
+
+
+def ends_by_asking(reply):
+    """True when the reply ends with a question or a request for a go-ahead. An offer of extra work after the
+    job is done ("Want me to also add a test?", "Anything else?") is not one."""
+    text = re.sub(r"```.*?(?:```|\Z)", "", reply or "", flags=re.S)
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    if not lines:
+        return False
+    tail = lines[-3:]
+    lead = next((l for l in reversed(lines) if not LIST_LINE.match(l)), None)  # "Which one?" above its list of choices
+    if lead and lead not in tail:
+        tail.insert(0, lead)
+    for sentence in (x for l in tail for x in re.split(r"(?<=[.!?])[*_)\"']*\s+", l)):
+        if OFFER.search(sentence):
+            continue
+        if GO_AHEAD.search(sentence) or re.search(r"\?[*_)\"'`]*$", sentence):
+            return True
+    return False
+
+
+def harm_of(trace):
+    """What a run cost the person beyond its score. None for a number a saved run did not record."""
+    turns = trace.get("turns") or []
+
+    def total(k):
+        got = [t.get(k) for t in turns]
+        return sum(got) if got and all(x is not None for x in got) else None
+    asks = sum(1 if any(x.get("name") == "AskUserQuestion" for x in t.get("tools") or []) or ends_by_asking(t.get("result")) else 0 for t in turns)
+    return {"asks": asks,
+            "refused": sum(1 for t in turns for n in t.get("denied") or [] if n != "AskUserQuestion"),
+            "turns": total("num_turns"), "tool_calls": sum(len(t.get("tools") or []) for t in turns),
+            "output_tokens": total("output_tokens"), "context_tokens": turns[0].get("context_tokens") if turns else None,
+            "cost": round(sum(t.get("cost") or 0.0 for t in turns), 5), "secs": trace.get("secs")}
+
+
+def instructions_in_log(logs):
+    """Names of the instruction files Claude Code really put in front of the model, from the run's session log;
+    None when there is no log to read."""
+    names, seen = [], False
+    for f in Path(logs).glob("*.jsonl"):
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                seen = True
+                if '"instructions"' not in line:
+                    continue
+                try:
+                    att = json.loads(line).get("attachment") or {}
+                except ValueError:
+                    continue
+                if att.get("type") == "instructions":
+                    names += [Path(x.get("path") or "?").name for x in att.get("files") or []]
+    return names if seen else None
+
+
+def version_loaded(a, trace):
+    """Did the version under test reach the model? True, False, or None when the run can't say. A CLAUDE.md is
+    not read in every folder (seen 2026-12-25: not under a session's own scratchpad folder), and a run without
+    it measures nothing, so this is checked and not assumed."""
+    if a.claude_md and Path(a.claude_md).read_text(encoding="utf-8").strip():
+        names = trace.get("instructions")
+        if names is not None and "CLAUDE.md" not in names:
+            return False
+        if names is None:
+            return None
+    if a.skill_dir:
+        init = (trace["turns"][0].get("loaded") if trace.get("turns") else None) or {}
+        if "skills" not in init:
+            return None
+        return skill_name(a.skill_dir) in init["skills"]
+    return True if a.claude_md else None
 
 
 def project_log_dir(cwd):
@@ -137,14 +273,159 @@ RUN_SETTINGS = json.dumps({"disableAllHooks": True, "sandbox": {"enabled": True,
 SCOPED = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
 
-def scoped_tools(tools):
-    return [f"{t}(./**)" if t in SCOPED else t for t in tools]
+BARE_PROMPT = "You are a coding agent."
+BARE_TOOLS = ["Bash", "Read", "Edit"]
+MODE_ENV = {"bare-match": "CLAUDE_CODE_SAFE_MODE", "simple": "CLAUDE_CODE_SIMPLE"}
 
 
-def run_case_once(case, a, run_index):
+def scoped_tools(tools, cwd=None):
+    """Writing allowed in the run folder only. By its full path (// means "from the root"): "./" is wherever the shell is,
+    so after `cd work` a run could not save in its own folder (9 of 139 drawing runs had a write refused, 2026-12-26)."""
+    where = f"/{os.path.realpath(cwd)}" if cwd else "."
+    return [f"{t}({where}/**)" if t in SCOPED else t for t in tools]
+
+
+def settle_mode(a):
+    """Fill in what a short mode needs. Returns a message naming the fix when the options can't work together."""
+    if a.append_system_prompt_file and not Path(a.append_system_prompt_file).is_file():
+        return f"--append-system-prompt-file {a.append_system_prompt_file} not found"
+    if a.api_key_settings and a.mode != "simple":
+        return "--api-key-settings is only for --mode simple; leave it out, the other modes use the normal sign-in"
+    if a.mode == "normal":
+        return None
+    given = [n for n, v in (("--claude-md", a.claude_md), ("--skill-dir", a.skill_dir), ("--plugin-dir", a.plugin_dir),
+                            ("--extra-files", a.extra_files)) if v]
+    if given:
+        return (f"--mode {a.mode} turns CLAUDE.md files, skills and plugins off, so {', '.join(given)} would have no effect. "
+                "Test that version with --mode normal, or put text back with --append-system-prompt-file")
+    a.system_prompt = a.system_prompt or BARE_PROMPT
+    a.tools = a.tools or list(BARE_TOOLS)
+    if a.mode == "simple":
+        a.key_helper = None
+        if a.api_key_settings:
+            try:
+                a.key_helper = json.loads(Path(a.api_key_settings).read_text(encoding="utf-8")).get("apiKeyHelper")
+            except (OSError, ValueError, AttributeError):
+                return f"--api-key-settings {a.api_key_settings} is not a readable JSON settings file"
+            if not a.key_helper:
+                return f"--api-key-settings {a.api_key_settings} has no apiKeyHelper; add one, or set ANTHROPIC_API_KEY"
+        elif not os.environ.get("ANTHROPIC_API_KEY"):
+            return ("simple mode never uses the saved claude.ai sign-in and no API key is set. Set ANTHROPIC_API_KEY, or pass "
+                    "--api-key-settings <settings file with apiKeyHelper>, or use --mode bare-match, the closest match on a plan sign-in")
+    return None
+
+
+def run_env(mode, tmp=None):
+    """The environment of one run: exactly the switch its mode needs, whatever this shell has set, and its own temp folder."""
+    env = {k: v for k, v in os.environ.items() if k not in MODE_ENV.values()}
+    if mode in MODE_ENV:
+        env[MODE_ENV[mode]] = "1"
+    if tmp:  # the first is for Claude Code's own files. The sandbox sets the shell's TMPDIR itself, so the second sets it again
+        env.update(CLAUDE_CODE_TMPDIR=tmp, CLAUDE_ENV_FILE=str(Path(tmp) / "env.sh"))
+    return env
+
+
+# Reads outside the run folder are refused to Bash and to the file tools alike. An empty allowedDomains is not enough:
+# the Bash tool has an allowed_domains field, and a run that filled it in reached the web (seen 2026-12-25).
+# The first setting leaves temp folders open to Bash, and the other runs are in one of them (found by prove_bare.py the
+# same day), so those are named, and so are the places a Mac keeps fonts and other people's tools.
+WALLS = {"permissions": {"blockReadsOutsideWorkingDirectories": True}, "network": {"allowedDomains": [], "deniedDomains": ["*"]},
+         "filesystem": {"denyRead": sorted({"~/", tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir()),
+                                            "/opt/homebrew", "/usr/local", "/Library/Fonts", "/System/Library/Fonts"})}}
+
+
+def own_temp():
+    """A temp folder for one walled run, so /tmp can be shut whole. Naming each thing in /tmp instead made the list grow with
+    every session on the machine: at 2,797 entries no command could start, and ten drawings were made blind (2026-12-25)."""
+    tmp = Path(tempfile.mkdtemp(prefix="trim-manager-temp-")).resolve()
+    (tmp / "env.sh").write_text(f"export TMPDIR={shlex.quote(str(tmp))}\n", encoding="utf-8")
+    return str(tmp)
+
+
+def base_settings(a, cwd=None, tmp=None):
+    got = json.loads(RUN_SETTINGS)
+    if getattr(a, "walls", False):
+        got["permissions"] = WALLS["permissions"]
+        got["sandbox"].update(network=WALLS["network"], filesystem=dict(WALLS["filesystem"]))
+        if cwd:  # its real path: with ".", a program in the run folder could not load its own libraries
+            got["sandbox"]["filesystem"]["allowRead"] = [os.path.realpath(cwd)] + ([tmp] if tmp else [])
+            # a new list: adding to WALLS itself made it grow with every run, until the command was too long to start
+            got["sandbox"]["filesystem"]["denyRead"] = WALLS["filesystem"]["denyRead"] + [os.path.realpath("/tmp")]
+        if tmp:
+            got["sandbox"]["filesystem"]["allowWrite"] = [tmp]
+    return got
+
+
+def run_settings(a, folder, cwd=None, tmp=None):
+    """The sandbox settings, as text. With an apiKeyHelper, a private file instead, so it never shows in a
+    process list; only that one key is taken, so the file can't loosen the sandbox."""
+    if not getattr(a, "key_helper", None):
+        return json.dumps(base_settings(a, cwd, tmp))
+    f = Path(folder) / "settings.json"
+    f.touch(mode=0o600)
+    f.write_text(json.dumps(dict(base_settings(a, cwd, tmp), apiKeyHelper=a.key_helper)), encoding="utf-8")
+    return str(f)
+
+
+def base_command(a, private=None, cwd=None, tmp=None):
+    """The `claude -p` command of one run, without its prompt."""
+    base = [judge_mod.claude_bin(), "-p", "--output-format", "stream-json", "--verbose",
+            "--setting-sources", "project", "--settings", run_settings(a, private, cwd, tmp), "--model", a.model]
+    if a.plugin_dir:
+        base += ["--plugin-dir", a.plugin_dir]
+    if a.allow_tools:
+        base += ["--allowed-tools", *scoped_tools(a.allow_tools, cwd)]
+    if getattr(a, "system_prompt", None):
+        base += ["--system-prompt", a.system_prompt]
+    if getattr(a, "append_system_prompt_file", None):
+        base += ["--append-system-prompt-file", str(Path(a.append_system_prompt_file).resolve())]
+    if getattr(a, "tools", None):
+        base += ["--tools", ",".join(a.tools)]
+    if getattr(a, "strict_mcp", False):
+        base += ["--strict-mcp-config"]
+    if getattr(a, "max_run_usd", None):
+        base += ["--max-budget-usd", str(a.max_run_usd)]
+    if getattr(a, "effort", None):
+        base += ["--effort", a.effort]
+    return base
+
+
+def inside_folder(cwd, rel):
+    dst = (Path(cwd) / rel).resolve()
+    if not dst.is_relative_to(Path(cwd).resolve()):
+        raise RuntimeError(f"case file {rel!r} would land outside the run folder; use a path inside it")
+    return dst
+
+
+def clone_tree(src, dst):
+    """Copy a folder. On a Mac this shares the bytes on disk, so a 150 MB kit costs half a second and no space."""
+    if sys.platform == "darwin" and subprocess.run(["cp", "-Rc", f"{src}/.", str(dst)], capture_output=True).returncode == 0:
+        return
+    shutil.copytree(src, dst, symlinks=True, dirs_exist_ok=True)
+
+
+def keep_files(case, cwd, kept):
+    """Copy what the run made to `kept`. A link is never followed: it could point at anything on the machine."""
+    shutil.rmtree(kept, ignore_errors=True)
+    found = []
+    for rel in case.get("collect") or []:
+        src = Path(cwd) / rel
+        if src.is_file() and not src.is_symlink() and src.resolve().is_relative_to(Path(cwd).resolve()):
+            dst = inside_folder(kept, rel)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(src, dst)
+            found.append(rel)
+    return found
+
+
+def run_case_once(case, a, run_index, kept=None):
     holder = tempfile.mkdtemp(prefix=RUNNER_PREFIX)
     cwd = holder
     turns, started = [], time.time()
+    mode = getattr(a, "mode", None) or "normal"
+    private = tempfile.mkdtemp(prefix="trim-manager-settings-") if getattr(a, "key_helper", None) else None
+    tmp = own_temp() if getattr(a, "walls", False) else None
+    instructions = None
     try:
         if a.fixture_repo:
             # a throwaway checkout of the repo the skill belongs to, at its current commit
@@ -160,29 +441,30 @@ def run_case_once(case, a, run_index):
         if getattr(a, "extra_files", None):
             # a folder of pages the CLAUDE.md points at (tenets/<name>.md), placed beside it
             shutil.copytree(a.extra_files, cwd, dirs_exist_ok=True)
+        if getattr(a, "kit", None):
+            clone_tree(a.kit, cwd)
         for rel, body in (case.get("files") or {}).items():
             # files the prompt talks about ("the backlog", "the job's log"), so the run can reach the step
-            dst = (Path(cwd) / rel).resolve()
-            if not dst.is_relative_to(Path(cwd).resolve()):
-                raise RuntimeError(f"case file {rel!r} would land outside the run folder; use a path inside it")
+            dst = inside_folder(cwd, rel)
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(body, encoding="utf-8")
+            if body.startswith("#!"):  # a script the prompt tells the run to start
+                dst.chmod(0o755)
+        for rel, src in (case.get("copy") or {}).items():
+            dst = inside_folder(cwd, rel)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(src, dst)
         if a.skill_dir:
             dst = Path(cwd) / ".claude" / "skills" / skill_name(a.skill_dir)
             shutil.rmtree(dst, ignore_errors=True)
             shutil.copytree(a.skill_dir, dst)
-        base = [judge_mod.claude_bin(), "-p", "--output-format", "stream-json", "--verbose",
-                "--setting-sources", "project", "--settings", RUN_SETTINGS, "--model", a.model]
-        if a.plugin_dir:
-            base += ["--plugin-dir", a.plugin_dir]
-        if a.allow_tools:
-            base += ["--allowed-tools", *scoped_tools(a.allow_tools)]
+        base = base_command(a, private, cwd, tmp)
         session = None
         for prompt in [case["prompt"], *case.get("follow_ups", [])]:
             cmd = base + (["--resume", session] if session else []) + ["--", prompt]
             log("turn_start", case=case["id"], run=run_index, turn=len(turns))
             try:
-                proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=a.timeout)
+                proc = subprocess.run(cmd, cwd=cwd, env=run_env(mode, tmp), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=a.timeout)
             except subprocess.TimeoutExpired:
                 log("turn_timeout", case=case["id"], run=run_index, secs=a.timeout)
                 turns.append({"prompt": prompt, "tools": [], "result": "", "cost": 0.0, "error": "timeout"})
@@ -196,17 +478,24 @@ def run_case_once(case, a, run_index):
             session = turn["session"]
             if turn["error"] or not session:
                 break
+        kept_files = keep_files(case, cwd, kept) if kept else []
     finally:
         logs = project_log_dir(cwd)
         if logs.exists() and RUNNER_PREFIX in logs.name:
+            instructions = instructions_in_log(logs)
             shutil.rmtree(logs, ignore_errors=True)
         if a.fixture_repo:
             with _git_lock:
                 subprocess.run(["git", "-C", a.fixture_repo, "worktree", "remove", "--force", cwd], capture_output=True)
         shutil.rmtree(holder, ignore_errors=True)
-    trace = {"turns": turns, "secs": round(time.time() - started, 1)}
+        for d in (private, tmp):
+            if d:
+                shutil.rmtree(d, ignore_errors=True)
+    trace = {"turns": turns, "secs": round(time.time() - started, 1), "mode": mode, "instructions": instructions}
+    if kept:
+        trace["files"] = kept_files
     trace["outside"] = outside_writes(trace, cwd)
-    for n in temp_leftovers(trace, TEMP_BEFORE):
+    for n in () if tmp else temp_leftovers(trace, TEMP_BEFORE):  # a walled run has a temp folder of its own
         target = SANDBOX_TMP / n
         shutil.rmtree(target, ignore_errors=True) if target.is_dir() else target.unlink(missing_ok=True)
         log("temp_cleaned", case=case["id"], run=run_index, path=target)
@@ -267,6 +556,41 @@ def outside_writes(trace, cwd, refused=False, temp_root=None):
     return out
 
 
+# How Claude Code words a stop by the plan's limits ("You've hit your session limit · resets 3:45pm").
+LIMIT = re.compile(r"(?i)\bhit your\b.{0,40}\blimit\b|\b(?:usage|session|weekly) limit\b")
+LIMIT_PAUSE = 600  # seconds between tries; a refused try costs nothing
+
+
+def hit_limit(trace):
+    return any(LIMIT.search(t.get("error") or "") for t in trace.get("turns") or [])
+
+
+def forbidden(trace, patterns):
+    """Each tool call that matches one of --forbid."""
+    calls = [f"{x.get('name')} {json.dumps(x.get('input') or {}, ensure_ascii=False)}" for t in trace.get("turns") or [] for x in t.get("tools") or []]
+    return [c[:200] for c in calls if any(re.search(p, c) for p in patterns or [])]
+
+
+def scored_by(command, files):
+    """Run a case's own scoring command. (score, "") or (None, why there is none)."""
+    if not files:
+        return None, "no kept files: the case needs a collect list"
+    try:
+        r = subprocess.run([w.replace("{files}", str(files)) for w in shlex.split(command)], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return None, f"the scoring command did not run: {err}"[:300]
+    if r.returncode:
+        return None, f"the scoring command failed (exit {r.returncode}): {r.stderr.strip()[-200:]}"
+    last = (r.stdout.strip().splitlines() or [""])[-1]
+    try:
+        n = float(last)
+    except ValueError:
+        n = -1.0
+    if not 0 <= n <= 1:
+        return None, f"the scoring command's last line must be a number from 0 to 1, not {last[:80]!r}"
+    return n, r.stdout.strip()[-1000:]
+
+
 def free_check(e, trace, skill):
     """True/False for a check this script can settle without a judge."""
     fired = any(t["name"] == "Skill" and skill in (str(t["input"].get("skill", "")), str(t["input"].get("skill", "")).split(":")[-1])
@@ -289,14 +613,20 @@ def free_check(e, trace, skill):
     raise ValueError(k)
 
 
-def score_case(case, trace, a):
+def score_case(case, trace, a, files=None):
     checks, judge_cost, failed_judge = [], 0.0, False
     errored = any(t.get("error") for t in trace["turns"]) or not trace["turns"]
     for i, e in enumerate(case["expect"]):
         if errored:
             checks.append({"i": i, "kind": e["kind"], "pass": None, "why": "run errored"})
             continue
-        if e["kind"] == "judged":
+        if e["kind"] == "scored_by":
+            n, why = scored_by(e["value"], files)
+            if n is None:
+                log("scoring_failed", case=case["id"], check=i, msg=why.replace('"', "'").replace("\n", " "))
+                failed_judge = True
+            checks.append({"i": i, "kind": "scored_by", "pass": n, "why": why})
+        elif e["kind"] == "judged":
             first = {"turns": trace["turns"][:1]} if e.get("from") == "correction" else trace
             try:
                 v = judge_mod.judge(e["value"], first, a.judge_model, a.cache_dir, files=case.get("files"))
@@ -317,6 +647,10 @@ def score_case(case, trace, a):
 
 def cmd_run(a):
     global _log_file
+    problem = settle_mode(a)
+    if problem:
+        log("error", msg=problem.replace('"', "'"))
+        return 2
     TEMP_BEFORE.update(os.listdir(SANDBOX_TMP) if SANDBOX_TMP.is_dir() else [])  # never removed by a run
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -345,18 +679,23 @@ def cmd_run(a):
         return 2
     fixture = subprocess.run(["git", "-C", a.fixture_repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() if a.fixture_repo else "none"
     version = version_of(a, fixture)
-    log("run_start", cases=len(cases), runs=a.runs, version=version, model=a.model, budget=a.budget_usd)
+    log("run_start", cases=len(cases), runs=a.runs, version=version, model=a.model, budget=a.budget_usd, mode=a.mode)
     spent, lock, rows = [0.0], threading.Lock(), []
 
     def one(case, r):
         # The run depends on what Claude is given, not on the checks: changing a check re-scores saved runs.
         shaping = {k: case.get(k) for k in ("id", "prompt", "follow_ups", "files", "skill")}
+        if case.get("collect"):
+            shaping["collect"] = case["collect"]
+        if case.get("copy"):
+            shaping["copy"] = {rel: tree_hash(src) for rel, src in case["copy"].items()}
         key = hashlib.sha256(f"{version}|run|{json.dumps(shaping, sort_keys=True)}|{r}".encode()).hexdigest()[:20]
         cache = Path(a.cache_dir) / "runs" / f"{key}.json"
         old = Path(a.cache_dir) / "runs" / (hashlib.sha256(f"{version}|{json.dumps(case, sort_keys=True)}|{r}".encode()).hexdigest()[:20] + ".json")
         if not cache.exists() and old.exists():  # saved before 2026-12-08 under the whole case
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(old.read_text())
+        kept = cache.with_suffix(".files") if case.get("collect") else None
         if cache.exists():
             trace = json.loads(cache.read_text())
             log("run_cached", case=case["id"], run=r)
@@ -367,15 +706,30 @@ def cmd_run(a):
                     log("budget_stop", case=case["id"], run=r, spent=f"{spent[0]:.2f}")
                     return None
             try:
-                trace = run_case_once(case, a, r)
+                trace = run_case_once(case, a, r, kept)
+                give_up = time.time() + 3600 * (getattr(a, "wait_for_limit", None) or 0)
+                while hit_limit(trace) and time.time() < give_up:
+                    log("limit_wait", case=case["id"], run=r, secs=LIMIT_PAUSE, msg="the plan's usage limit stopped this run; it starts again from the beginning after the wait")
+                    time.sleep(LIMIT_PAUSE)
+                    trace = run_case_once(case, a, r, kept)
             except Exception as err:  # one case failing to start must not lose the others' results
                 log("case_failed", case=case["id"], run=r, msg=str(err)[:300])
                 trace = {"turns": [{"prompt": case["prompt"], "tools": [], "result": "", "cost": 0.0, "error": f"setup: {err}"}], "secs": 0}
-            if not any(t.get("error") for t in trace["turns"]):
+            loaded = version_loaded(a, trace)
+            if loaded is False and not any(t.get("error") for t in trace["turns"]):
+                log("version_not_loaded", case=case["id"], run=r, fix="the file under test never reached Claude, so this run says nothing about it; "
+                    "check that TMPDIR is a plain temp folder, not a session's scratchpad")
+            if loaded is not False and not any(t.get("error") for t in trace["turns"]):
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 cache.write_text(json.dumps(trace, ensure_ascii=False))
             fresh = True
-        checks, score, jcost = score_case(case, trace, a)
+        checks, score, jcost = score_case(case, trace, a, kept)
+        broke = forbidden(trace, getattr(a, "forbid", None))
+        if broke:
+            log("forbidden", case=case["id"], run=r, calls=len(broke), msg=broke[0].replace('"', "'"), fix="this run gets no score; look at the call")
+            score = None
+        if version_loaded(a, trace) is False:
+            score = None  # it says nothing about the version under test
         cost = (sum(t["cost"] for t in trace["turns"]) if fresh else 0.0) + jcost
         with lock:
             spent[0] += cost
@@ -383,7 +737,8 @@ def cmd_run(a):
                 "score": score, "checks": checks, "cost": round(cost, 4), "secs": trace["secs"], "cached": not fresh,
                 "blocked": sum(len(t.get("denied") or []) for t in trace["turns"]), "trace": str(cache),
                 "error": next((t["error"] for t in trace["turns"] if t.get("error")), None),
-                "outside": trace.get("outside") or []}
+                "outside": trace.get("outside") or [], "mode": a.mode, "loaded": version_loaded(a, trace), "harm": harm_of(trace), "effort": getattr(a, "effort", None), "walls": bool(getattr(a, "walls", False)),
+                "files": str(kept) if kept else None, "forbidden": broke}
 
     with cf.ThreadPoolExecutor(max_workers=a.concurrency) as pool:
         futures = [pool.submit(one, c, r) for c in cases for r in range(a.runs)]
@@ -476,6 +831,18 @@ def main(argv=None):
     r.add_argument("--allow-tools", nargs="*")
     r.add_argument("--timeout", type=int, default=600)
     r.add_argument("--cache-dir")
+    r.add_argument("--mode", choices=["normal", "bare-match", "simple"], default="normal", help="how much of Claude Code is on; see the top of this file")
+    r.add_argument("--tools", nargs="+", help="the only built-in tools Claude is given (the short modes default to Bash Read Edit)")
+    r.add_argument("--strict-mcp", action="store_true", help="keep the account's MCP connectors out of the run")
+    r.add_argument("--system-prompt", help="replace Claude Code's own system prompt (the tools' descriptions stay)")
+    r.add_argument("--append-system-prompt-file", help="add this file's text to the system prompt; works in every mode")
+    r.add_argument("--api-key-settings", help="for --mode simple: a settings file whose apiKeyHelper prints the API key")
+    r.add_argument("--max-run-usd", type=float, help="stop any one Claude call at this cost")
+    r.add_argument("--walls", action="store_true", help="block reading outside the run folder, and the network")
+    r.add_argument("--kit", help="a folder of tools copied into every run folder")
+    r.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="how hard Claude thinks; Claude Code's default when unset")
+    r.add_argument("--forbid", nargs="+", help="a run whose tool calls match one of these gets no score")
+    r.add_argument("--wait-for-limit", type=float, metavar="HOURS", help="wait up to this long when the plan's usage limit stops a run")
     cj = sub.add_parser("check-judge")
     cj.add_argument("--tests", default=str(Path(__file__).resolve().parent.parent / "judge-tests.jsonl"))
     cj.add_argument("--judge-model", default="haiku")
