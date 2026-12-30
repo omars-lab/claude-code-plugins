@@ -14,7 +14,7 @@ For every run it records:
   cost     the session's cost in dollars, from Claude Code's own result line
 
   python3 run_hook_ab.py run --cases <cases.json> --arm none --arm current=<dir> --arm candidate=<dir>
-                             [--runs 5] [--model opus] [--budget-usd 20] [--timeout 600] --out <dir>
+                             [--runs 5] [--model <id>] [--effort <level>] [--budget-usd 20] [--timeout 600] --out <dir>
   python3 run_hook_ab.py summary --out <dir>
 
 Rows go to <out>/runs.jsonl, one per run, and are reused on a rerun (only missing runs cost). Logs are
@@ -146,6 +146,24 @@ def read_log(cwd, session):
     return recs, d
 
 
+def models_used(text):
+    """The models that really answered, by Claude Code's own count: a short name or a setting can point elsewhere."""
+    for line in reversed(text.splitlines()):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("type") == "result":
+            return sorted(d.get("modelUsage") or {})
+    return []
+
+
+def changes(cwd):
+    """What the session changed, hook files left out, so a person or a judge can read it later."""
+    subprocess.run(["git", "add", "-A", "-N", "."], cwd=cwd, capture_output=True, check=True)
+    return subprocess.run(["git", "diff", "HEAD", "--", ".", ":!.claude", ":(exclude,glob)**/__pycache__/**"], cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+
 def one_run(case, arm, arm_dir, idx, a):
     holder = tempfile.mkdtemp(prefix=RUNNER_PREFIX)
     cwd = os.path.join(holder, "repo")
@@ -156,11 +174,12 @@ def one_run(case, arm, arm_dir, idx, a):
     try:
         seed(cwd, case, arm_dir)
         cmd = [claude_bin(), "-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "project",
-               "--settings", RUN_SETTINGS, "--model", a.model, "--allowed-tools", *TOOLS, "--", case["prompt"]]
+               "--settings", RUN_SETTINGS, "--model", a.model, *(["--effort", a.effort] if a.effort else []), "--allowed-tools", *TOOLS, "--", case["prompt"]]
         log("run_start", case=case["id"], arm=arm, run=idx)
         try:
             proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=a.timeout)
             cost, session, error = parse_stream(proc.stdout)
+            row["models"] = models_used(proc.stdout)
             if proc.returncode and not error:
                 error = f"exit {proc.returncode}: {proc.stderr[-200:]}"
         except subprocess.TimeoutExpired:
@@ -170,7 +189,7 @@ def one_run(case, arm, arm_dir, idx, a):
         recs, logs = read_log(cwd, session) if session else ([], None)
         fired, reached, kinds = hook_signals(recs)
         row.update(passed=check.returncode == 0, fired=fired, reached=reached, hook_kinds=kinds,
-                   cost=round(cost, 4), secs=round(time.time() - started, 1), error=error)
+                   changes=changes(cwd), model=a.model, effort=a.effort, cost=round(cost, 4), secs=round(time.time() - started, 1), error=error)
     finally:
         if logs and logs.exists() and RUNNER_PREFIX in logs.name:
             shutil.rmtree(logs, ignore_errors=True)
@@ -250,6 +269,7 @@ def main(argv=None):
     r.add_argument("--arm", action="append", required=True)
     r.add_argument("--runs", type=int, default=5)
     r.add_argument("--model", default="opus")
+    r.add_argument("--effort", default=None)
     r.add_argument("--budget-usd", type=float, default=20.0)
     r.add_argument("--timeout", type=int, default=600)
     r.add_argument("--out", required=True)

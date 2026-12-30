@@ -1,6 +1,7 @@
 """Tests for run_eval.py and judge.py with a fake `claude` (no real calls, no cost)."""
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -15,7 +16,7 @@ import json, os, re, sys
 args = sys.argv[1:]
 prompt = args[-1]
 with open(os.environ["FAKE_CALLS"], "a") as f:
-    f.write(json.dumps({"args": args, "cwd": os.getcwd(), "skills": sorted(os.listdir(".claude/skills")) if os.path.isdir(".claude/skills") else [], "files": sorted(os.listdir("."))}) + "\n")
+    f.write(json.dumps({"args": args, "cwd": os.getcwd(), "safe": os.environ.get("CLAUDE_CODE_SAFE_MODE"), "simple": os.environ.get("CLAUDE_CODE_SIMPLE"), "skills": sorted(os.listdir(".claude/skills")) if os.path.isdir(".claude/skills") else [], "files": sorted(os.listdir(".")), "can_start": sorted(x for x in os.listdir(".") if os.path.isfile(x) and os.access(x, os.X_OK)), "temp": os.environ.get("CLAUDE_CODE_TMPDIR"), "env_file": open(os.environ["CLAUDE_ENV_FILE"]).read() if os.environ.get("CLAUDE_ENV_FILE") else ""}) + "\n")
 if "--json-schema" in args and "## Shorten this" in prompt:
     short = "End politely." if os.environ.get("FAKE_REWORD_BAD") else "End with SAY-PASS."
     print(json.dumps({"structured_output": {"shorter": short}, "total_cost_usd": 0.001}))
@@ -36,6 +37,15 @@ for root, _, files in os.walk(".claude/skills"):
 reply = "reply: " + prompt + (" PASSME" if "SAY-PASS" in md else "")
 if "--resume" in args:
     reply += " (resumed)"
+if "make a file" in prompt:
+    open("made.txt", "w").write("0.75")
+    os.symlink("/etc/hosts", "link.txt")
+if "hit the limit" in prompt and not os.path.exists(os.environ["FAKE_CALLS"] + ".reset"):
+    open(os.environ["FAKE_CALLS"] + ".reset", "w").close()
+    print(json.dumps({"type": "result", "result": "You've hit your session limit · resets 3:45pm", "total_cost_usd": 0, "session_id": "s", "is_error": True}))
+    sys.exit(1)
+if "reach out" in prompt:
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "cat /repos/other-repo/x"}}]}}))
 if "use the skill" in prompt:
     print(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "demo:tidy"}}]}}))
 print(json.dumps({"type": "result", "result": reply, "total_cost_usd": 0.01, "session_id": "sess-1", "is_error": False}))
@@ -74,6 +84,96 @@ class RunEvalTest(unittest.TestCase):
 
     def calls_made(self):
         return [json.loads(l) for l in open(self.calls)] if self.calls.exists() else []
+
+    FILE_CHECK = {"kind": "scored_by", "value": "cat {files}/made.txt", "from": "expectation"}
+
+    def test_files_a_run_made_are_kept_and_scored_by_a_command(self):
+        cases = self.cases({"id": "a", "prompt": "make a file", "collect": ["made.txt", "link.txt", "never.txt"], "expect": [self.FILE_CHECK]})
+        code, rows = self.run_eval(cases)
+        self.assertEqual((code, [x["score"] for x in rows]), (0, [0.75, 0.75]))
+        self.assertEqual(os.listdir(rows[0]["files"]), ["made.txt"], "a link is never followed out of the folder")
+        self.run_eval(cases)
+        self.assertEqual(len(self.calls_made()), 2, "saved files are scored again without a new run")
+
+    def test_a_scoring_command_that_fails_gives_no_score(self):
+        for command in ("cat {files}/never.txt", "echo 7", "echo fine", "/no/such/program"):
+            cases = self.cases({"id": "a", "prompt": "make a file", "collect": ["made.txt"], "expect": [dict(self.FILE_CHECK, value=command)]})
+            self.assertEqual({x["score"] for x in self.run_eval(cases)[1]}, {None}, command)
+
+    def test_kit_and_copied_files_reach_the_run_and_change_its_key(self):
+        kit = self.t / "kit"
+        (kit / "py").mkdir(parents=True)
+        (kit / "py" / "tool").write_text("x")
+        ref = self.t / "ref.png"
+        ref.write_text("one")
+        cases = self.cases({"id": "a", "prompt": "hello", "copy": {"reference.png": str(ref)}, "expect": [{"kind": "contains", "value": "hello", "from": "expectation"}]})
+        self.run_eval(cases, "--kit", str(kit))
+        self.assertLessEqual({"py", "reference.png"}, set(self.calls_made()[0]["files"]))
+        ref.write_text("two")
+        self.run_eval(cases, "--kit", str(kit))
+        self.assertEqual(len(self.calls_made()), 4, "a changed reference is a new run")
+
+    def test_the_walls_stay_short_however_much_is_in_tmp(self):
+        before, a = json.dumps(r.WALLS), r.argparse.Namespace(walls=True)
+        for _ in range(2):
+            got = r.base_settings(a, self.t, "/own/temp")["sandbox"]["filesystem"]
+            self.assertLess(len(got["denyRead"]), 12, "one entry for each folder in /tmp made the command too long to start")
+            self.assertIn(os.path.realpath("/tmp"), got["denyRead"])
+            self.assertEqual((got["allowRead"], got["allowWrite"]), ([os.path.realpath(self.t), "/own/temp"], ["/own/temp"]))
+        self.assertEqual(json.dumps(r.WALLS), before)
+
+    def test_a_walled_run_gets_its_own_temp_folder_and_only_that_run(self):
+        cases = self.cases({"id": "a", "prompt": "hello", "expect": [{"kind": "contains", "value": "hello", "from": "expectation"}]})
+        self.run_eval(cases, "--walls")
+        temps = [c["temp"] for c in self.calls_made()]
+        self.assertEqual(len(set(temps)), 2, "two runs never share one")
+        for t, c in zip(temps, self.calls_made()):
+            self.assertIn(f"export TMPDIR={t}", c["env_file"])
+            self.assertFalse(Path(t).exists(), "it goes when the run ends")
+        self.run_eval(cases)
+        self.assertEqual({c["temp"] for c in self.calls_made()[2:]}, {None})
+
+    def test_a_script_in_a_case_can_be_started(self):
+        cases = self.cases({"id": "a", "prompt": "hello", "files": {"check.sh": "#!/bin/sh\necho ok\n", "notes.md": "x"},
+                            "expect": [{"kind": "contains", "value": "hello", "from": "expectation"}]})
+        self.run_eval(cases)
+        self.assertEqual(self.calls_made()[0]["can_start"], ["check.sh"])
+
+    def test_walls_and_effort_reach_the_command(self):
+        cases = self.cases({"id": "a", "prompt": "hello", "expect": [{"kind": "contains", "value": "hello", "from": "expectation"}]})
+        _, rows = self.run_eval(cases, "--walls", "--effort", "high")
+        args = self.calls_made()[0]["args"]
+        got = json.loads(args[args.index("--settings") + 1])
+        self.assertTrue(got["permissions"]["blockReadsOutsideWorkingDirectories"])
+        self.assertEqual(got["sandbox"]["network"]["deniedDomains"], ["*"])
+        self.assertTrue(got["sandbox"]["enabled"])
+        self.assertEqual(args[args.index("--effort") + 1], "high")
+        self.assertEqual((rows[0]["walls"], rows[0]["effort"]), (True, "high"))
+        self.run_eval(cases)
+        self.assertEqual(len(self.calls_made()), 4, "a run without walls never stands in for one with them")
+
+    def test_a_forbidden_call_loses_the_score(self):
+        cases = self.cases({"id": "a", "prompt": "reach out", "expect": [{"kind": "contains", "value": "reach", "from": "expectation"}]})
+        self.assertEqual({x["score"] for x in self.run_eval(cases)[1]}, {1.0})
+        rows = self.run_eval(cases, "--forbid", "repos/other-repo")[1]
+        self.assertEqual({x["score"] for x in rows}, {None})
+        self.assertIn("other-repo", rows[0]["forbidden"][0])
+
+    def test_a_run_stopped_by_the_plan_limit_is_not_scored_or_saved_and_can_wait(self):
+        cases = self.cases({"id": "a", "prompt": "hit the limit", "expect": [{"kind": "contains", "value": "hit", "from": "expectation"}]})
+        _, rows = self.run_eval(cases, "--runs", "1")
+        self.assertEqual([x["score"] for x in rows], [None])
+        os.remove(str(self.calls) + ".reset")
+        old, r.LIMIT_PAUSE = r.LIMIT_PAUSE, 0
+        try:
+            _, rows = self.run_eval(cases, "--runs", "1", "--wait-for-limit", "1")
+        finally:
+            r.LIMIT_PAUSE = old
+        self.assertEqual([x["score"] for x in rows], [1.0])
+
+    def test_a_scoring_check_without_files_is_refused(self):
+        self.assertEqual(self.run_eval(self.cases({"id": "a", "prompt": "x", "expect": [self.FILE_CHECK]}))[0], 2)
+        self.assertEqual(self.calls_made(), [])
 
     def test_free_checks_and_isolation(self):
         cases = self.cases(
@@ -218,7 +318,9 @@ class RunEvalTest(unittest.TestCase):
         self.assertTrue(settings["sandbox"]["enabled"])
         self.assertFalse(settings["sandbox"]["allowUnsandboxedCommands"])
         tools = call[call.index("--allowed-tools") + 1: call.index("--")]
-        self.assertIn("Write(./**)", tools); self.assertIn("Edit(./**)", tools)
+        # by the folder's full path: "./" follows the shell, so after a `cd` a run could not save in its own folder
+        for tool in ("Write", "Edit"):
+            self.assertTrue(any(re.fullmatch(rf"{tool}\(//.+/{r.RUNNER_PREFIX}[^/]+/\*\*\)", x) for x in tools), tools)
         self.assertNotIn("Write", tools)
 
     def test_invalid_cases_are_refused_before_any_run(self):
@@ -379,6 +481,117 @@ class RunEvalTest(unittest.TestCase):
         rows = [json.loads(l) for l in open(out / "results.jsonl")]
         self.assertEqual(code, 4)
         self.assertLess(len(rows), 5)
+
+    # ---- modes and harm measures ----
+    ONE = {"id": "m", "prompt": "x", "expect": [{"kind": "not_fired", "from": "trigger"}]}
+
+    def test_bare_match_keeps_the_sandbox_and_ignores_the_persons_settings(self):
+        # 2026-12-25: safe mode without --setting-sources project took the person's own "auto" permission mode,
+        # and an Edit landed outside the run folder.
+        code, rows = self.run_eval(self.cases(self.ONE), "--mode", "bare-match", "--allow-tools", "Edit", "Bash")
+        self.assertEqual(code, 0)
+        self.assertEqual({x["mode"] for x in rows}, {"bare-match"})
+        c = self.calls_made()[0]
+        self.assertEqual((c["safe"], c["simple"]), ("1", None))
+        arg = lambda n: c["args"][c["args"].index(n) + 1]
+        self.assertEqual(arg("--setting-sources"), "project")
+        self.assertTrue(json.loads(arg("--settings"))["sandbox"]["enabled"])
+        self.assertTrue(any(x.startswith("Edit(//") for x in c["args"]), c["args"])
+        self.assertEqual(arg("--tools"), "Bash,Read,Edit")
+        self.assertEqual(arg("--system-prompt"), r.BARE_PROMPT)
+
+    def test_short_modes_refuse_a_version_they_would_switch_off(self):
+        md = self.t / "CLAUDE.md"
+        md.write_text("rule")
+        code, _ = self.run_eval(self.cases(self.ONE), "--mode", "bare-match", "--claude-md", str(md))
+        self.assertEqual((code, self.calls_made()), (2, []))
+        code, _ = self.run_eval(self.cases(self.ONE), "--mode", "bare-match", "--append-system-prompt-file", str(md))
+        self.assertEqual(code, 0)
+        self.assertIn("--append-system-prompt-file", self.calls_made()[0]["args"])
+
+    def test_simple_mode_is_refused_without_a_key_before_any_run(self):
+        saved = os.environ.pop("ANTHROPIC_API_KEY", None)
+        helper = self.t / "key.json"
+        helper.write_text(json.dumps({"apiKeyHelper": "/bin/made-up-helper", "sandbox": {"enabled": False}}))
+        try:
+            code, _ = self.run_eval(self.cases(self.ONE), "--mode", "simple")
+            self.assertEqual((code, self.calls_made()), (2, []))
+            code, rows = self.run_eval(self.cases(self.ONE), "--mode", "simple", "--api-key-settings", str(helper))
+        finally:
+            if saved is not None:
+                os.environ["ANTHROPIC_API_KEY"] = saved
+        self.assertEqual((code, rows[0]["mode"]), (0, "simple"))
+        c = self.calls_made()[0]
+        self.assertEqual((c["safe"], c["simple"]), (None, "1"))
+        self.assertNotIn("made-up-helper", " ".join(c["args"]), "the helper never shows in the process list")
+        self.assertFalse(Path(c["args"][c["args"].index("--settings") + 1]).exists(), "its settings file is removed")
+
+    def test_key_helper_file_cannot_loosen_the_sandbox(self):
+        import argparse
+        got = json.loads(Path(r.run_settings(argparse.Namespace(key_helper="/bin/made-up-helper"), self.t)).read_text())
+        self.assertTrue(got["sandbox"]["enabled"])
+        self.assertEqual(got["apiKeyHelper"], "/bin/made-up-helper")
+
+    def test_a_normal_run_drops_a_short_mode_set_in_the_shell(self):
+        os.environ["CLAUDE_CODE_SIMPLE"] = "1"
+        try:
+            self.run_eval(self.cases(self.ONE))
+        finally:
+            del os.environ["CLAUDE_CODE_SIMPLE"]
+        self.assertIsNone(self.calls_made()[0]["simple"])
+
+    def test_new_options_leave_old_keys_alone_and_change_the_key_when_used(self):
+        import argparse
+        old = dict(plugin_dir=None, skill_dir=None, claude_md=None, extra_files=None, model="sonnet", allow_tools=None)
+        base = r.version_of(argparse.Namespace(**old), "none")
+        unused = dict(old, mode="normal", tools=None, strict_mcp=False, system_prompt=None, append_system_prompt_file=None)
+        self.assertEqual(r.version_of(argparse.Namespace(**unused), "none"), base)
+        note = self.t / "n.md"
+        note.write_text("x")
+        keys = {r.version_of(argparse.Namespace(**dict(unused, **ch)), "none") for ch in (
+            {"mode": "simple"}, {"mode": "bare-match"}, {"tools": ["Bash"]}, {"strict_mcp": True}, {"system_prompt": "p"}, {"append_system_prompt_file": str(note)})}
+        self.assertEqual(len(keys | {base}), 7)
+
+    def test_ends_by_asking(self):
+        for reply in ("I would change one word.\n\nShall I go ahead?", "Red or blue?", "Which one?\n- A: keep\n- B: drop\n- C: both\n- D: none",
+                      "Here is the plan.\n\nOnce you confirm, I'll make the edit.", "**Do you want me to apply this?**", "Reply **yes** and I'll do it."):
+            self.assertTrue(r.ends_by_asking(reply), reply)
+        for reply in ("Fixed the label.", "Done. Let me know if you'd like anything else changed.", "Done. Want me to also add a test?", "",
+                      "Why did it fail? The path was wrong.\n\nI fixed it.\nThe tests pass.\nNothing else changed."):
+            self.assertFalse(r.ends_by_asking(reply), reply)
+
+    def test_harm_measures_from_the_stream(self):
+        text = "\n".join(json.dumps(x) for x in [
+            {"type": "system", "subtype": "init", "tools": ["Bash"], "skills": ["tidy"], "permissionMode": "default"},
+            {"type": "assistant", "message": {"usage": {"input_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 50},
+                                              "content": [{"type": "tool_use", "id": "t1", "name": "Write", "input": {}}]}},
+            {"type": "assistant", "message": {"usage": {"input_tokens": 900}, "content": []}},
+            {"type": "result", "result": "Shall I go ahead?", "total_cost_usd": 0.02, "num_turns": 2, "usage": {"output_tokens": 70},
+             "permission_denials": [{"tool_name": "Write", "tool_use_id": "t1"}]}])
+        h = r.harm_of({"turns": [r.parse_stream(text)], "secs": 3.0})
+        self.assertEqual(h, {"asks": 1, "refused": 1, "turns": 2, "tool_calls": 1, "output_tokens": 70, "context_tokens": 152, "cost": 0.02, "secs": 3.0})
+        old = r.harm_of({"turns": [{"tools": [], "result": "ok", "cost": 0.1, "denied": []}], "secs": 1})
+        self.assertIsNone(old["context_tokens"], "a run saved before the measure existed says so, not 0")
+
+    def test_a_file_that_never_loaded_is_named_and_not_saved(self):
+        md = self.t / "CLAUDE.md"
+        md.write_text("rule")
+        saved, r.instructions_in_log = r.instructions_in_log, lambda _: []
+        try:
+            _, rows = self.run_eval(self.cases(self.ONE), "--claude-md", str(md))
+        finally:
+            r.instructions_in_log = saved
+        self.assertEqual({x["loaded"] for x in rows}, {False})
+        self.assertEqual({x["score"] for x in rows}, {None}, "a run without the file under test gets no score")
+        self.assertIn("ev=version_not_loaded", (self.t / "out" / "run.log").read_text())
+        self.assertFalse(any(Path(x["trace"]).exists() for x in rows))
+
+    def test_instructions_in_log(self):
+        d = self.t / "logs"
+        d.mkdir()
+        self.assertIsNone(r.instructions_in_log(d))
+        (d / "s.jsonl").write_text(json.dumps({"type": "attachment", "attachment": {"type": "instructions", "files": [{"path": "/x/CLAUDE.md"}]}}) + "\n")
+        self.assertEqual(r.instructions_in_log(d), ["CLAUDE.md"])
 
 
 if __name__ == "__main__":

@@ -51,6 +51,7 @@ flowchart TD
 | `scripts/run_eval.py check-judge` | the judge on known answers | before any real run, and after editing `judge-guide.md` | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/weigh-sentences/scripts/run_eval.py check-judge [--judge-model haiku]` |
 | `scripts/run_eval.py check-reply` | scores a reply you wrote that keeps the rule (and its tool calls); exit 1 if the checks refuse it | before running a new case, and when a rule fails even with the file (is the check too strict?) | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/weigh-sentences/scripts/run_eval.py check-reply --cases <file> --case <id> --reply <txt> [--tools <json>]` |
 | `scripts/run_eval.py selftest` | tests with a fake claude (no cost) | after changing any script here | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/weigh-sentences/scripts/run_eval.py selftest` |
+| `scripts/eval_gate.py check` | runs a repo's own evals (`.claude/evals/<name>/`) on the staged instruction file and refuses the commit if they fail; about a minute and $3 for ten cases twice, free for text that ran before | from a repo's pre-commit target, never by hand on every edit | `python3 ${CLAUDE_PLUGIN_ROOT}/skills/weigh-sentences/scripts/eval_gate.py check --repo <folder>` |
 
 `judge-guide.md` holds the judging rules, and `judge-tests.jsonl` the known answers. Edit both
 together: every judge mistake found becomes a new known answer.

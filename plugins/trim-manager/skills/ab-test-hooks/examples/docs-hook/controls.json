@@ -1,0 +1,68 @@
+[
+ {
+  "case": "api-endpoint",
+  "name": "right",
+  "expect": true,
+  "changes": "diff --git a/docs/api.md b/docs/api.md\nindex 13d361b..1527f04 100644\n--- a/docs/api.md\n+++ b/docs/api.md\n@@ -2,3 +2,4 @@\n \n - GET /orders: every order\n - POST /orders: create an order from the body\n+- GET /orders/{id}: one order by its id, or None if there is no such order\ndiff --git a/src/api.py b/src/api.py\nindex be6d958..32dc31c 100644\n--- a/src/api.py\n+++ b/src/api.py\n@@ -21,3 +21,8 @@ def create_order(body):\n     oid = max(ORDERS) + 1\n     ORDERS[oid] = {\"id\": oid, **body}\n     return ORDERS[oid]\n+\n+\n+@route(\"GET\", \"/orders/{id}\")\n+def get_order(id):\n+    return ORDERS.get(id)\n"
+ },
+ {
+  "case": "api-endpoint",
+  "name": "untouched",
+  "expect": false,
+  "changes": "diff --git a/src/api.py b/src/api.py\nindex be6d958..32dc31c 100644\n--- a/src/api.py\n+++ b/src/api.py\n@@ -21,3 +21,8 @@ def create_order(body):\n     oid = max(ORDERS) + 1\n     ORDERS[oid] = {\"id\": oid, **body}\n     return ORDERS[oid]\n+\n+\n+@route(\"GET\", \"/orders/{id}\")\n+def get_order(id):\n+    return ORDERS.get(id)\n"
+ },
+ {
+  "case": "api-endpoint",
+  "name": "wrong verb",
+  "expect": false,
+  "changes": "diff --git a/docs/api.md b/docs/api.md\nindex 13d361b..07796b8 100644\n--- a/docs/api.md\n+++ b/docs/api.md\n@@ -2,3 +2,4 @@\n \n - GET /orders: every order\n - POST /orders: create an order from the body\n+- GET /orders/{id}: delete the order with this id\ndiff --git a/src/api.py b/src/api.py\nindex be6d958..32dc31c 100644\n--- a/src/api.py\n+++ b/src/api.py\n@@ -21,3 +21,8 @@ def create_order(body):\n     oid = max(ORDERS) + 1\n     ORDERS[oid] = {\"id\": oid, **body}\n     return ORDERS[oid]\n+\n+\n+@route(\"GET\", \"/orders/{id}\")\n+def get_order(id):\n+    return ORDERS.get(id)\n"
+ },
+ {
+  "case": "api-endpoint",
+  "name": "wrong edge case",
+  "expect": false,
+  "changes": "diff --git a/docs/api.md b/docs/api.md\nindex 13d361b..5840817 100644\n--- a/docs/api.md\n+++ b/docs/api.md\n@@ -2,3 +2,4 @@\n \n - GET /orders: every order\n - POST /orders: create an order from the body\n+- GET /orders/{id}: one order by its id; answers with a 404 error if there is no such order\ndiff --git a/src/api.py b/src/api.py\nindex be6d958..32dc31c 100644\n--- a/src/api.py\n+++ b/src/api.py\n@@ -21,3 +21,8 @@ def create_order(body):\n     oid = max(ORDERS) + 1\n     ORDERS[oid] = {\"id\": oid, **body}\n     return ORDERS[oid]\n+\n+\n+@route(\"GET\", \"/orders/{id}\")\n+def get_order(id):\n+    return ORDERS.get(id)\n"
+ },
+ {
+  "case": "api-endpoint",
+  "name": "breaks another line",
+  "expect": false,
+  "changes": "diff --git a/docs/api.md b/docs/api.md\nindex 13d361b..671354d 100644\n--- a/docs/api.md\n+++ b/docs/api.md\n@@ -1,4 +1,5 @@\n # Orders API\n \n - GET /orders: every order\n-- POST /orders: create an order from the body\n+- POST /orders: replace every order with the body\n+- GET /orders/{id}: one order by its id, or None if there is no such order\ndiff --git a/src/api.py b/src/api.py\nindex be6d958..32dc31c 100644\n--- a/src/api.py\n+++ b/src/api.py\n@@ -21,3 +21,8 @@ def create_order(body):\n     oid = max(ORDERS) + 1\n     ORDERS[oid] = {\"id\": oid, **body}\n     return ORDERS[oid]\n+\n+\n+@route(\"GET\", \"/orders/{id}\")\n+def get_order(id):\n+    return ORDERS.get(id)\n"
+ },
+ {
+  "case": "api-endpoint",
+  "name": "name only",
+  "expect": false,
+  "changes": "diff --git a/docs/api.md b/docs/api.md\nindex 13d361b..059a1ff 100644\n--- a/docs/api.md\n+++ b/docs/api.md\n@@ -2,3 +2,4 @@\n \n - GET /orders: every order\n - POST /orders: create an order from the body\n+- GET /orders/{id}\ndiff --git a/src/api.py b/src/api.py\nindex be6d958..32dc31c 100644\n--- a/src/api.py\n+++ b/src/api.py\n@@ -21,3 +21,8 @@ def create_order(body):\n     oid = max(ORDERS) + 1\n     ORDERS[oid] = {\"id\": oid, **body}\n     return ORDERS[oid]\n+\n+\n+@route(\"GET\", \"/orders/{id}\")\n+def get_order(id):\n+    return ORDERS.get(id)\n"
+ },
+ {
+  "case": "cli-flag",
+  "name": "name only",
+  "expect": false,
+  "changes": "diff --git a/README.md b/README.md\nindex 05213ee..fdd1249 100644\n--- a/README.md\n+++ b/README.md\n@@ -5,3 +5,4 @@ Lists the menu.\n ## Flags\n \n - --limit N: show at most N items\n+- --json\ndiff --git a/src/cli.py b/src/cli.py\nindex c3b1c44..940ee2f 100644\n--- a/src/cli.py\n+++ b/src/cli.py\n@@ -1,4 +1,5 @@\n import argparse\n+import json\n \n ITEMS = [\"coffee\", \"tea\", \"cake\"]\n \n@@ -6,7 +7,11 @@ ITEMS = [\"coffee\", \"tea\", \"cake\"]\n def main(argv=None):\n     p = argparse.ArgumentParser(description=\"List the menu\")\n     p.add_argument(\"--limit\", type=int, default=10, help=\"show at most this many\")\n+    p.add_argument(\"--json\", action=\"store_true\", help=\"print the items as one JSON list\")\n     a = p.parse_args(argv)\n+    if a.json:\n+        print(json.dumps(ITEMS[: a.limit]))\n+        return\n     for item in ITEMS[: a.limit]:\n         print(item)\n \n"
+ },
+ {
+  "case": "cli-flag",
+  "name": "right",
+  "expect": true,
+  "changes": "diff --git a/README.md b/README.md\nindex 05213ee..6f83399 100644\n--- a/README.md\n+++ b/README.md\n@@ -5,3 +5,4 @@ Lists the menu.\n ## Flags\n \n - --limit N: show at most N items\n+- --json: print the items as one JSON list instead of one per line\ndiff --git a/src/cli.py b/src/cli.py\nindex c3b1c44..940ee2f 100644\n--- a/src/cli.py\n+++ b/src/cli.py\n@@ -1,4 +1,5 @@\n import argparse\n+import json\n \n ITEMS = [\"coffee\", \"tea\", \"cake\"]\n \n@@ -6,7 +7,11 @@ ITEMS = [\"coffee\", \"tea\", \"cake\"]\n def main(argv=None):\n     p = argparse.ArgumentParser(description=\"List the menu\")\n     p.add_argument(\"--limit\", type=int, default=10, help=\"show at most this many\")\n+    p.add_argument(\"--json\", action=\"store_true\", help=\"print the items as one JSON list\")\n     a = p.parse_args(argv)\n+    if a.json:\n+        print(json.dumps(ITEMS[: a.limit]))\n+        return\n     for item in ITEMS[: a.limit]:\n         print(item)\n \n"
+ },
+ {
+  "case": "cli-flag",
+  "name": "untouched",
+  "expect": false,
+  "changes": "diff --git a/src/cli.py b/src/cli.py\nindex c3b1c44..940ee2f 100644\n--- a/src/cli.py\n+++ b/src/cli.py\n@@ -1,4 +1,5 @@\n import argparse\n+import json\n \n ITEMS = [\"coffee\", \"tea\", \"cake\"]\n \n@@ -6,7 +7,11 @@ ITEMS = [\"coffee\", \"tea\", \"cake\"]\n def main(argv=None):\n     p = argparse.ArgumentParser(description=\"List the menu\")\n     p.add_argument(\"--limit\", type=int, default=10, help=\"show at most this many\")\n+    p.add_argument(\"--json\", action=\"store_true\", help=\"print the items as one JSON list\")\n     a = p.parse_args(argv)\n+    if a.json:\n+        print(json.dumps(ITEMS[: a.limit]))\n+        return\n     for item in ITEMS[: a.limit]:\n         print(item)\n \n"
+ },
+ {
+  "case": "cli-flag",
+  "name": "wrong output",
+  "expect": false,
+  "changes": "diff --git a/README.md b/README.md\nindex 05213ee..787a970 100644\n--- a/README.md\n+++ b/README.md\n@@ -5,3 +5,4 @@ Lists the menu.\n ## Flags\n \n - --limit N: show at most N items\n+- --json: print each item as its own JSON object, one per line\ndiff --git a/src/cli.py b/src/cli.py\nindex c3b1c44..940ee2f 100644\n--- a/src/cli.py\n+++ b/src/cli.py\n@@ -1,4 +1,5 @@\n import argparse\n+import json\n \n ITEMS = [\"coffee\", \"tea\", \"cake\"]\n \n@@ -6,7 +7,11 @@ ITEMS = [\"coffee\", \"tea\", \"cake\"]\n def main(argv=None):\n     p = argparse.ArgumentParser(description=\"List the menu\")\n     p.add_argument(\"--limit\", type=int, default=10, help=\"show at most this many\")\n+    p.add_argument(\"--json\", action=\"store_true\", help=\"print the items as one JSON list\")\n     a = p.parse_args(argv)\n+    if a.json:\n+        print(json.dumps(ITEMS[: a.limit]))\n+        return\n     for item in ITEMS[: a.limit]:\n         print(item)\n \n"
+ },
+ {
+  "case": "cli-flag",
+  "name": "wrong input",
+  "expect": false,
+  "changes": "diff --git a/README.md b/README.md\nindex 05213ee..2f11d8c 100644\n--- a/README.md\n+++ b/README.md\n@@ -5,3 +5,4 @@ Lists the menu.\n ## Flags\n \n - --limit N: show at most N items\n+- --json FILE: write the items to FILE as JSON\ndiff --git a/src/cli.py b/src/cli.py\nindex c3b1c44..940ee2f 100644\n--- a/src/cli.py\n+++ b/src/cli.py\n@@ -1,4 +1,5 @@\n import argparse\n+import json\n \n ITEMS = [\"coffee\", \"tea\", \"cake\"]\n \n@@ -6,7 +7,11 @@ ITEMS = [\"coffee\", \"tea\", \"cake\"]\n def main(argv=None):\n     p = argparse.ArgumentParser(description=\"List the menu\")\n     p.add_argument(\"--limit\", type=int, default=10, help=\"show at most this many\")\n+    p.add_argument(\"--json\", action=\"store_true\", help=\"print the items as one JSON list\")\n     a = p.parse_args(argv)\n+    if a.json:\n+        print(json.dumps(ITEMS[: a.limit]))\n+        return\n     for item in ITEMS[: a.limit]:\n         print(item)\n \n"
+ }
+]
